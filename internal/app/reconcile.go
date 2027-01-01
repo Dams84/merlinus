@@ -25,15 +25,15 @@ import (
 type wNode struct {
 	UUID      string   `json:"uuid"`
 	Title     string   `json:"title"`
-	Child     *[]wNode `json:"child"`
-	AddTime   uint32   `json:"add_time"`
-	LimitTime *uint32  `json:"limit_time"`
-	Favorite  int      `json:"favorite"`
-	Webradio  int      `json:"webradio"`
-	Titre     *string  `json:"_titre"` // renommage
-	Rem       bool     `json:"_rem"`   // marque a retirer (cascade)
-	New       bool     `json:"_new"`   // cree localement
-	Img       string   `json:"_img"`   // illustration (data URL) a pousser
+	Child     *[]wNode `json:"child,omitempty"`
+	AddTime   uint32   `json:"add_time,omitempty"`
+	LimitTime *uint32  `json:"limit_time,omitempty"`
+	Favorite  int      `json:"favorite,omitempty"`
+	Webradio  int      `json:"webradio,omitempty"`
+	Titre     *string  `json:"_titre,omitempty"` // renommage
+	Rem       bool     `json:"_rem,omitempty"`   // marque a retirer (cascade)
+	New       bool     `json:"_new,omitempty"`   // cree localement
+	Img       string   `json:"_img,omitempty"`   // illustration (data URL) a pousser
 }
 
 // imgUpload : une illustration a televerser sous {uuid}.jpg.

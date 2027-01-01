@@ -22,8 +22,8 @@ import (
 //
 // Un media est garde des que son uuid apparait dans un fichier VIVANT
 // (fichiersVivants) : arbre de chaque boite, arbre de travail, perso.json,
-// sauvegardes et archives de restauration. Les fichiers d'historique ne
-// comptent pas : exports backups/ (jamais relus par l'app), suivis.json
+// sauvegardes (backups/ compris : sans l'audio, on ne pourrait pas y revenir) et
+// archives de restauration. Les fichiers d'historique ne comptent pas : suivis.json
 // (annuaire d'identites catalogue, qui ne fait que grandir), ecoutes.json ;
 // sinon un contenu retire resterait des jours, voire pour toujours. La
 // recherche est textuelle. Un fichier de reference present mais ILLISIBLE ou
@@ -78,7 +78,13 @@ func fichiersVivants() []string {
 	out := []string{ficPerso, ficPersoSecours}
 	for _, k := range store.SousDossiers("travail/boites") {
 		d := "travail/boites/" + k
-		out = append(out, d+"/travail.json", d+"/arbre.json")
+		out = append(out, d+"/travail.json", d+"/arbre.json", d+"/avant-restauration.json")
+		for _, f := range fichiersJSON(d + "/backups") {
+			// Abimee, une sauvegarde ne sert plus : elle ne doit pas bloquer la purge.
+			if _, err := lireJSONValide(f); err == nil {
+				out = append(out, f)
+			}
+		}
 		for _, s := range store.SousDossiers(d) {
 			if conserveAuRetrait(s) { // sauvegarde, archives de restauration
 				out = append(out, fichiersJSON(d+"/"+s)...)

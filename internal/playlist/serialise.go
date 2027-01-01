@@ -168,6 +168,9 @@ func tronquerTitre(t string) string {
 	return strings.TrimRight(t[:n], " ") + ellipseBoite
 }
 
+// TitreBoite : le titre tel que la boite le recoit (nettoye, tronque).
+func TitreBoite(t string) string { return tronquerTitre(nettoyerTitreBoite(t)) }
+
 // copieTronquee recopie l'arbre en bornant chaque titre, sans muter l'entree.
 // IMPORTANT : preserver nil (feuille) vs slice vide (categorie vide). Renvoyer
 // une slice non-nil pour une feuille (Children == nil) ferait emettre child:[]
@@ -180,7 +183,7 @@ func copieTronquee(ns []*Node) []*Node {
 	out := make([]*Node, len(ns))
 	for i, n := range ns {
 		c := *n // copie superficielle : partage add_time/limit_time (non modifies)
-		c.Title = tronquerTitre(nettoyerTitreBoite(n.Title))
+		c.Title = TitreBoite(n.Title)
 		c.Children = copieTronquee(n.Children)
 		out[i] = &c
 	}

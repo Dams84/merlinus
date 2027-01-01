@@ -187,7 +187,7 @@ func (f *fusion) inserer(racine []wNode, reel []*playlist.Node) []wNode {
 	var copier func(n *playlist.Node) wNode
 	copier = func(n *playlist.Node) wNode {
 		f.change = true
-		w := wNode{UUID: n.UUID, Title: n.Title, LimitTime: n.LimitTime, Favorite: n.Favorite, Webradio: n.Webradio}
+		w := wNode{UUID: n.UUID, Title: n.Title, AddTime: n.AddTimeUnix, LimitTime: n.LimitTime, Favorite: n.Favorite, Webradio: n.Webradio}
 		if n.Children == nil {
 			if !connus[n.UUID] {
 				f.nouveautes[n.UUID] = true

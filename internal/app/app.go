@@ -1022,6 +1022,12 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		return errDetail("err_reconstruction_arbre", err)
 	}
 	log.Printf("publication %s : playlist de la boite relue (%d enregistrements)", mac, len(items))
+	// Copie de l'arbre en place AVANT publication (invariant protocole) : si on ne
+	// peut pas l'ecrire, on refuse de publier (pas de filet = pas d'ecriture
+	// destructive). Les sauvegardes proposees a l'utilisateur, cf. retour.go.
+	if e := noterEtatBoite(mac, reel); e != nil {
+		return errDetail("err_export_arbre", e)
+	}
 
 	// Arbre a publier : editions de l'arbre de travail (LOCAL-FIRST, source de
 	// verite ; absentes -> republication a l'identique) et garde-fous.
@@ -1038,16 +1044,6 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		return err
 	}
 	publie, images, nouveaux := prep.publie, prep.images, prep.nouveaux
-	jsonArbre, err := playlist.SerialiserBoite(publie)
-	if err != nil {
-		return errDetail("err_serialisation", err)
-	}
-	// Export de l'arbre courant AVANT publication (invariant protocole) : si on ne
-	// peut pas l'ecrire, on refuse de publier (pas de filet = pas d'ecriture destructive).
-	if e := store.Save(dirBackups(mac)+"/"+time.Now().Format("20060102-150405")+".json", jsonArbre); e != nil {
-		return errDetail("err_export_arbre", e)
-	}
-	store.GarderRecentsDir(dirBackups(mac), 5)
 
 	// Playlist binaire chiffree (norme firmware 2.1.23) : on construit le pl.bin
 	// (enregistrements 96 o) depuis l'arbre, en reutilisant le kind BRUT connu de
@@ -1348,6 +1344,12 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		if e := store.Save(ficArbre(mac), d); e != nil {
 			log.Printf("publication %s : arbre local non enregistre (%v)", mac, e)
 		}
+	}
+	if e := noterEtatBoite(mac, publie); e != nil {
+		log.Printf("publication %s : sauvegarde du nouvel etat non faite (%v)", mac, e)
+	}
+	if e := store.Remove(ficAvantRetour(mac)); e != nil { // plus rien a annuler
+		log.Printf("publication %s : annulation du retour non soldee (%v)", mac, e)
 	}
 
 	// Mettre a jour l'inventaire des tailles pour refleter la boite apres push,
