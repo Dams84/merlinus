@@ -211,6 +211,7 @@ function shell() {
               <button class="opt-btn" id="syncStop" type="button">${t('ihm_sync_arreter')}</button>
             </div>
             <div class="sync-msg" id="syncMsg" hidden></div>
+            <div class="sync-msg" id="syncDeja" role="status" hidden></div>
             <div class="hint"><h4>${t('ihm_boite_hint_titre')}</h4>
               <ol><li>${t('ihm_boite_hint_1')}</li><li>${t('ihm_boite_hint_2')}</li>
                 <li>${t('ihm_boite_hint_3')}</li><li>${t('ihm_boite_hint_4')}</li></ol></div>
@@ -351,6 +352,7 @@ export async function monterIHM(app) {
     EstimationStockage(b.mac).then((e) => {
       b.addMo = (e && e.ajoutMo) || 0;
       b.remMo = (e && e.retraitMo) || 0;
+      b.deja = e && e.histoiresEnvoyees ? { n: e.histoiresEnvoyees, total: e.histoiresAjout, reste: e.octetsReste } : null;
       renderContext(); renderBoxControl(); majEtatBoutons();
     }).catch(() => {});
   }
@@ -646,8 +648,17 @@ export async function monterIHM(app) {
 
   let syncEnCours = false;
   let finSync = null; // Promise resolue a la fin de la synchro en cours (null hors synchro)
+  // Envoi interrompu : ce qui est deja arrive ne se voit pas encore sur la boite,
+  // ni dans la liste ; le dire, aussi apres un redemarrage de Merlinus.
+  function majDejaEnvoye() {
+    const b = box(), el = q('#syncDeja'); if (!el) return;
+    const d = b && b.deja;
+    el.hidden = syncEnCours || !d;
+    el.textContent = el.hidden ? '' : t('ihm_sync_deja', { histoires: t('ihm_sync_deja_sur', { n: d.n, total: d.total }), reste: fmtOctets(d.reste) });
+  }
   function majEtatBoutons() {
     const b = box();
+    majDejaEnvoye();
     const c = !!(b && b.connected); // connectee = boite en mode point d'acces
     const trop = depasse(b);        // capacite depassee : synchro bloquee
     // Rien a publier (editions evaluees cote Go, cf. rafraichirEditions) : une
@@ -2160,7 +2171,7 @@ export async function monterIHM(app) {
     const pc = q('#' + racine + 'Pct'); if (pc) pc.textContent = p + '%';
     const det = q('#' + racine + 'Detail'), eta = q('#' + racine + 'Eta');
     if (det) det.textContent = (m && m.total > 0)
-      ? t('sauv_prog', { faits: m.faits || 0, total: m.total, vol: fmtOctets(m.octets_faits) + ' / ' + fmtOctets(m.octets_total) })
+      ? t(m.histoires_total > 0 ? 'sync_prog' : 'sauv_prog', { histoires: t('ihm_sync_deja_sur', { n: m.histoires, total: m.histoires_total }), faits: m.faits || 0, total: m.total, vol: fmtOctets(m.octets_faits) + ' / ' + fmtOctets(m.octets_total) })
       : '';
     if (eta) eta.textContent = (m && m.eta_secondes >= 0 && p < 100) ? t('sauv_eta', { eta: fmtDuree(m.eta_secondes) }) : '';
   }
@@ -2222,6 +2233,8 @@ export async function monterIHM(app) {
       const arretee = String((e && e.message) || e).includes('err_sync_arretee');
       if (!arretee) btn.textContent = '✗ ' + t('ihm_boite_sync');
       afficheMsg(msgErreur(e), arretee ? '' : 'err');
+      await rechargerStockageRegistre(b); // jauge : compte ce qui est deja arrive
+      rafraichirEspaceAjouts();
     } finally {
       off(); offBilan();
       q('#boxCats').classList.remove('tree-lock');

@@ -38,6 +38,7 @@ type ResumeSync struct {
 	OctetsAjout   int64 `json:"octetsAjout"`
 	OctetsRetrait int64 `json:"octetsRetrait"`
 	OctetsEnvoi   int64 `json:"octetsEnvoi"`   // reste a envoyer (sans ce qui est deja sur la boite)
+	DejaEnvoyees  int   `json:"dejaEnvoyees"`  // histoires ajoutees dont le son est deja sur la boite
 	DureeSecondes int64 `json:"dureeSecondes"` // envoi, d'apres le dernier debit mesure ; -1 si inconnue
 }
 
@@ -69,12 +70,19 @@ func (a *App) ResumerSynchro(mac string) (ResumeSync, error) {
 	comparerArbres(&r, avant, prep.publie)
 
 	tailles := taillesParUUID(mac)
+	connus := inventaireBoite(mac)
 	hAvant, hApres := playlist.Histoires(avant), playlist.Histoires(prep.publie)
 	lister(prep.publie, func(n, parent *playlist.Node) {
 		if hApres[n.UUID] && !hAvant[n.UUID] {
 			t := tailleMediaLib(n.UUID)
 			r.Ajouts = append(r.Ajouts, HistoireResume{Titre: n.Title, Parent: titreDe(parent), Octets: t})
 			r.OctetsAjout += t
+			if ext := library.ExtensionAudio(n.UUID); ext != "" {
+				ta, e := store.Size(library.CheminAudio(n.UUID, ext))
+				if surBoite, ok := connus[n.UUID+"."+ext]; ok && e == nil && int64(surBoite) == ta {
+					r.DejaEnvoyees++
+				}
+			}
 		}
 	})
 	lister(avant, func(n, parent *playlist.Node) {
@@ -89,7 +97,7 @@ func (a *App) ResumerSynchro(mac string) (ResumeSync, error) {
 		}
 	}
 	r.Menage = len(effacementsAFaire(mac, nil, playlist.UUIDs(prep.publie))) > 0
-	r.OctetsEnvoi = octetsAEnvoyer(fichiersPrevus(prep), inventaireBoite(mac))
+	r.OctetsEnvoi = octetsAEnvoyer(fichiersPrevus(prep), connus)
 	if r.OctetsEnvoi < 1<<20 {
 		r.DureeSecondes = 0 // quelques images au plus : pas besoin de mesure
 	} else if d := lireDebit(mac); d > 0 {

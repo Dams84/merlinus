@@ -657,30 +657,59 @@ func tailleMediaLib(uuid string) int64 {
 // EstimationStockage : differentiel de la prochaine synchro, en Mo. Ajouts (_new)
 // mesures sur les fichiers reels en bibliotheque (audio + vignette) ; retraits
 // (_rem, cascade) credites depuis l'inventaire des tailles reelles de la boite.
+// Ce qu'un envoi interrompu a deja pose sur la boite n'est plus a ajouter : il est
+// dans l'espace occupe. Abandonne depuis, il compte dans les retraits.
 type EstimationStockage struct {
-	AjoutMo   int `json:"ajoutMo"`
-	RetraitMo int `json:"retraitMo"`
+	AjoutMo           int   `json:"ajoutMo"`
+	RetraitMo         int   `json:"retraitMo"`
+	HistoiresAjout    int   `json:"histoiresAjout"`    // histoires ajoutees, en attente
+	HistoiresEnvoyees int   `json:"histoiresEnvoyees"` // dont le son est deja sur la boite
+	OctetsReste       int64 `json:"octetsReste"`       // encore a envoyer pour les ajouts
 }
 
 // EstimationStockage calcule le differentiel a partir de l'arbre de travail. Sans
 // arbre de travail (aucune edition), renvoie 0/0. Calculable hors ligne.
 func (a *App) EstimationStockage(mac string) EstimationStockage {
 	data, err := lireTravail(mac)
-	if err != nil || len(data) == 0 {
+	if err != nil {
 		return EstimationStockage{}
 	}
 	var travail []wNode
-	if json.Unmarshal(data, &travail) != nil {
+	if len(data) > 0 && json.Unmarshal(data, &travail) != nil {
 		return EstimationStockage{}
 	}
 	tailles := taillesParUUID(mac) // uuid -> octets sur la boite (pour les retraits)
-	var ajout, retrait int64
-	vus := map[string]bool{}
+	connus := inventaireBoite(mac)
+	var est EstimationStockage
+	var retrait int64
+	// ajouter compte un fichier a pousser, sauf s'il est deja sur la boite.
+	ajouter := func(nom string, taille int64) (deja bool) {
+		if t, ok := connus[nom]; ok && int64(t) == taille {
+			return true
+		}
+		est.OctetsReste += taille
+		return false
+	}
+	// image d'un contenu ajoute : celle de l'arbre (_img, re-encodee comme a la
+	// publication) sinon celle de la bibliotheque.
+	ajouterImage := func(n wNode) {
+		if n.Img != "" {
+			if jpg, e := library.JPEG128DepuisDataURL(n.Img); e == nil {
+				ajouter(n.UUID+".jpg", int64(len(jpg)))
+			}
+		} else if s, e := store.Size(library.CheminIllustration(n.UUID)); e == nil {
+			ajouter(n.UUID+".jpg", s)
+		}
+	}
+	vus, gardes := map[string]bool{}, map[string]bool{}
 	var walk func(ns []wNode, sousNew, sousRem bool)
 	walk = func(ns []wNode, sousNew, sousRem bool) {
 		for _, n := range ns {
 			estNew := sousNew || n.New
 			estRem := sousRem || n.Rem
+			if n.UUID != "" && !estRem {
+				gardes[strings.ToLower(n.UUID)] = true
+			}
 			if n.Child == nil { // feuille (histoire)
 				if n.UUID == "" || vus[n.UUID] {
 					continue
@@ -689,29 +718,42 @@ func (a *App) EstimationStockage(mac string) EstimationStockage {
 				if estRem {
 					retrait += tailles[n.UUID] // taille reelle sur la boite
 				} else if estNew {
-					ajout += tailleMediaLib(n.UUID) // taille reelle en bibliotheque
+					if ext := library.ExtensionAudio(n.UUID); ext != "" {
+						est.HistoiresAjout++
+						if t, e := store.Size(library.CheminAudio(n.UUID, ext)); e == nil && ajouter(n.UUID+"."+ext, t) {
+							est.HistoiresEnvoyees++
+						}
+					}
+					ajouterImage(n)
 				}
 				continue
 			}
-			// conteneur ajoute (serie, categorie, radio) : son illustration a pousser,
-			// celle de l'arbre (_img, re-encodee comme a la publication) sinon celle
-			// de la bibliotheque.
+			// conteneur ajoute (serie, categorie, radio) : son illustration a pousser.
 			if n.New && !estRem && n.UUID != "" && !vus[n.UUID] {
 				vus[n.UUID] = true
-				if n.Img != "" {
-					if jpg, e := library.JPEG128DepuisDataURL(n.Img); e == nil {
-						ajout += int64(len(jpg))
-					}
-				} else if s, e := store.Size(library.CheminIllustration(n.UUID)); e == nil {
-					ajout += s
-				}
+				ajouterImage(n)
 			}
 			walk(*n.Child, estNew, estRem)
 		}
 	}
 	walk(travail, false, false)
+	// Places a liberer d'une synchronisation precedente, dont les ajouts envoyes
+	// puis abandonnes. Sans travail, c'est l'arbre de la boite qui fait foi.
+	if len(data) == 0 {
+		var arbre []*playlist.Node
+		if d, e := store.Load(ficArbre(mac)); e != nil || json.Unmarshal(d, &arbre) != nil {
+			return est
+		}
+		gardes = playlist.UUIDs(arbre)
+	}
+	for _, nom := range effacementsAFaire(mac, nil, gardes) {
+		if u, _, _ := strings.Cut(nom, "."); !vus[u] {
+			retrait += int64(connus[nom])
+		}
+	}
 	const Mo = 1024 * 1024
-	return EstimationStockage{AjoutMo: int(ajout / Mo), RetraitMo: int(retrait / Mo)}
+	est.AjoutMo, est.RetraitMo = int(est.OctetsReste/Mo), int(retrait/Mo)
+	return est
 }
 
 // ---- Accueil : series suivies dont le catalogue a de nouveaux episodes ----
@@ -1198,6 +1240,14 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 	var envoye, transfere int64
 	var dureeEnvoi time.Duration // passee a envoyer des fichiers entiers (cf. noterDebit)
 	nbEnvois := len(envois)
+	// histoiresAvant[i] : histoires dont le son est dans les i premiers fichiers.
+	histoiresAvant := make([]int, nbEnvois+1)
+	for i, e := range envois {
+		histoiresAvant[i+1] = histoiresAvant[i]
+		if e.histoire {
+			histoiresAvant[i+1]++
+		}
+	}
 	progres := func(libelle string, faits int, enCours int64) {
 		fait := envoye + enCours
 		eta := int64(-1)
@@ -1207,6 +1257,7 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		a.emitProgresSync(ProgresSync{
 			Libelle: libelle, Pct: float64(fait) / float64(total) * 100, EtaSecondes: eta,
 			Faits: faits, Total: nbEnvois, OctetsFaits: fait, OctetsTotal: total,
+			Histoires: histoiresAvant[faits], HistoiresTotal: histoiresAvant[nbEnvois],
 		})
 	}
 
@@ -1229,6 +1280,17 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 	// des heures, le journal doit dire ou elle en est.
 	dernierPalier := int64(0)
 	dejaPresents := 0
+	// Envoi interrompu : la jauge doit compter ce qui est arrive, sans attendre la
+	// prochaine connexion. Une publication reussie relit l'espace sur la boite.
+	var occupes int64
+	reussie := false
+	defer func() {
+		if !reussie && occupes > 0 {
+			a.majBoite(mac, func(m *BoiteMeta) {
+				m.StockageLibre = uint32(max(0, int64(m.StockageLibre)-occupes))
+			})
+		}
+	}()
 	defer func() { noterDebit(mac, transfere, dureeEnvoi) }()
 	surBoite := playlist.UUIDs(reel)
 	journaliser := func(faits int) {
@@ -1294,6 +1356,7 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		progres(libelle, i+1, 0)
 		journaliser(i + 1)
 		if e.nom != nomPlaylist {
+			occupes += int64(len(data)) - int64(connus[e.nom])
 			noterSurBoite(e.nom, len(data))
 		}
 		if e.cacheImg != "" {
@@ -1319,6 +1382,7 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		return errIHM("err_playlist_refusee", "statut", st)
 	}
 	log.Printf("publication %s : arbre adopte par la boite", mac)
+	reussie = true
 	// Comme l'app officielle (uploadPlaylist) : une seule variante de playlist sur
 	// la carte. Un pl.bin perime n'a plus d'effet (pl_enc.bin est lu en priorite,
 	// par le firmware comme par choisirPlaylist) : simple menage, non bloquant.
@@ -1693,6 +1757,11 @@ type ProgresSync struct {
 	Total       int     `json:"total"`        // fichiers a traiter (0 : pas de detail)
 	OctetsFaits int64   `json:"octets_faits"`
 	OctetsTotal int64   `json:"octets_total"`
+
+	// Publication seulement : la meme chose en histoires (une histoire = un son et
+	// une image, compter les fichiers ferait croire a deux fois plus d'histoires).
+	Histoires      int `json:"histoires"`
+	HistoiresTotal int `json:"histoires_total"`
 }
 
 func (a *App) emitProgres(libelle string, pct float64) {

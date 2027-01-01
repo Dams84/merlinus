@@ -134,6 +134,9 @@ export namespace app {
 	export class EstimationStockage {
 	    ajoutMo: number;
 	    retraitMo: number;
+	    histoiresAjout: number;
+	    histoiresEnvoyees: number;
+	    octetsReste: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new EstimationStockage(source);
@@ -143,6 +146,9 @@ export namespace app {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ajoutMo = source["ajoutMo"];
 	        this.retraitMo = source["retraitMo"];
+	        this.histoiresAjout = source["histoiresAjout"];
+	        this.histoiresEnvoyees = source["histoiresEnvoyees"];
+	        this.octetsReste = source["octetsReste"];
 	    }
 	}
 	export class EtatConnexion {
@@ -396,6 +402,7 @@ export namespace app {
 	    octetsAjout: number;
 	    octetsRetrait: number;
 	    octetsEnvoi: number;
+	    dejaEnvoyees: number;
 	    dureeSecondes: number;
 	
 	    static createFrom(source: any = {}) {
@@ -416,6 +423,7 @@ export namespace app {
 	        this.octetsAjout = source["octetsAjout"];
 	        this.octetsRetrait = source["octetsRetrait"];
 	        this.octetsEnvoi = source["octetsEnvoi"];
+	        this.dejaEnvoyees = source["dejaEnvoyees"];
 	        this.dureeSecondes = source["dureeSecondes"];
 	    }
 	
