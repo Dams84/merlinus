@@ -180,13 +180,16 @@ type ComptePret struct {
 
 // BoiteMeta : identite persistee d'une boite connue (registre).
 type BoiteMeta struct {
-	MAC           string `json:"mac"`
-	SSID          string `json:"ssid"`
-	Nom           string `json:"nom"`
-	Firmware      string `json:"firmware,omitempty"`
-	StockageTotal uint32 `json:"stockage_total,omitempty"`
-	StockageLibre uint32 `json:"stockage_libre,omitempty"`
-	DerniereSync  int64  `json:"derniere_sync,omitempty"` // Unix, mis a jour a chaque publication reussie
+	MAC      string `json:"mac"`
+	SSID     string `json:"ssid"`
+	Nom      string `json:"nom"`
+	Firmware string `json:"firmware,omitempty"`
+	// FirmwareAccepte : version non validee sur laquelle l'utilisateur accepte
+	// d'ecrire, "" si aucune (cf. controlerEcriture).
+	FirmwareAccepte string `json:"firmware_accepte,omitempty"`
+	StockageTotal   uint32 `json:"stockage_total,omitempty"`
+	StockageLibre   uint32 `json:"stockage_libre,omitempty"`
+	DerniereSync    int64  `json:"derniere_sync,omitempty"` // Unix, mis a jour a chaque publication reussie
 	// WifiMaison : SSID du Wi-Fi domestique (sta_wifi.json), "" si aucun. A ne
 	// pas confondre avec SSID (point d'acces de la boite, wifi.cfg / op17).
 	WifiMaison string `json:"wifi_maison,omitempty"`

@@ -10,7 +10,7 @@
 import './ihm.css';
 import iconeUrl from './assets/merlinus.svg';
 import { t, plur, lang } from './i18n.js';
-import { barreStockage, esc, escAttr, imgCat, icone, PAL, msgErreur, urlImageBoite, renouvelerImagesBoite } from './composants.js';
+import { barreStockage, esc, escAttr, imgCat, icone, PAL, erreurIHM, msgErreur, urlImageBoite, renouvelerImagesBoite } from './composants.js';
 import { fmtOctets, fmtDuree } from './format.js';
 import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
@@ -23,6 +23,7 @@ import { TOUTES, A_RANGER, FILTRES, TRIS, ordonner, dansDossier, selectionner } 
 import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ListerSauvegardes, ApercevoirRetour, RevenirSauvegarde, AnnulerRetour, RetourEnAttente, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
+import { AccepterFirmware } from '../wailsjs/go/app/App';
 import { creerListeVirtuelle } from './vliste.js';
 import { creerLecteur, fmtTemps } from './lecteur.js';
 import { ouvrirEditeurIllustration } from './editeur-illustration.js';
@@ -2249,6 +2250,18 @@ export async function monterIHM(app) {
       .filter(([k]) => m && m[k] > 0)
       .map(([k, cle]) => plur(m[k], cle + '_un', cle + '_n')).join(' ');
   }
+  // ecrire : toute ecriture sur la boite. Si sa version a change, rien n'a ete
+  // ecrit : on demande l'accord, puis on recommence. Refus = l'erreur d'origine.
+  async function ecrire(b, operation) {
+    try { return await operation(); } catch (e) {
+      const o = erreurIHM(e);
+      if (!o || o.cle !== 'err_firmware_nouveau') throw e;
+      if (!await confirmer(racine, { titre: t('ihm_firmware_titre', o.params), texte: t('ihm_firmware_texte', o.params), valider: t('ihm_firmware_ok') })) throw e;
+      await AccepterFirmware(b.mac, o.params.version);
+      b.fw = o.params.version;
+      return operation();
+    }
+  }
   // lancerSync : publication vers la boite active, par l'un des deux boutons.
   // retablir : remettre aussi les ajouts effaces par l'app officielle.
   async function lancerSync(retablir) {
@@ -2274,7 +2287,7 @@ export async function monterIHM(app) {
     let bilan = null;
     const offBilan = EventsOn('sync:bilan', (m) => { bilan = m; });
     try {
-      await (retablir ? RetablirAjouts : PublierEditions)(b.mac);
+      await ecrire(b, () => (retablir ? RetablirAjouts : PublierEditions)(b.mac));
       renouvelerImagesBoite(); // celles qui viennent d'etre remplacees sur la boite
       majProgres(t('ihm_sync_done'), 100);
       btn.textContent = t('ihm_boite_sync_done');
@@ -2390,7 +2403,7 @@ export async function monterIHM(app) {
     wifiMsg('', '');
     pausePoll();
     try {
-      await DefinirWifi(b.mac, ssid, pwd);
+      await ecrire(b, () => DefinirWifi(b.mac, ssid, pwd));
       b.wifiMaison = ssid; majPanneauRadio(); // Wi-Fi domestique pose : radios possibles
       wifiMsg(t('ihm_wifi_titre') + ' ✓', 'ok');
       setTimeout(fermerWifi, 1200);
@@ -2646,7 +2659,7 @@ export async function monterIHM(app) {
     const off = EventsOn('sync:progres', (m) => { if (m) majProgres(m.libelle, m.pct, m, 'retraitProg'); });
     let retiree = false;
     try {
-      await RestaurerBoite(b.mac);
+      await ecrire(b, () => RestaurerBoite(b.mac));
       await RetirerBoite(b.mac); // donnees de restauration conservees (dossier date)
       retiree = true;
       majProgres(t('ihm_retrait_fini_label'), 100, null, 'retraitProg');
@@ -2681,7 +2694,7 @@ export async function monterIHM(app) {
     horMsg('', '');
     pausePoll();
     try {
-      await DefinirHoraires(b.mac, h);
+      await ecrire(b, () => DefinirHoraires(b.mac, h));
       b.horaires = h;
       horMsg(t('ihm_hor_titre') + ' ✓', 'ok');
       setTimeout(fermerHoraires, 1000);

@@ -5,6 +5,8 @@ import {playlist} from '../models';
 import {itunes} from '../models';
 import {device} from '../models';
 
+export function AccepterFirmware(arg1:string,arg2:string):Promise<void>;
+
 export function AnnulerRetour(arg1:string):Promise<void>;
 
 export function ApercevoirRetour(arg1:string,arg2:string):Promise<app.ApercuRetour>;

@@ -65,6 +65,11 @@ Les versions antérieures (par exemple 2.1.16) ne sont pas prises en charge :
 l'association est alors refusée, et le message indique la version détectée. Il suffit de mettre la boîte à jour avec
 l'application mobile de l'éditeur, puis de la reconnecter à Merlinus.
 
+Si la boîte passe à une version plus récente que la 2.1.23, Merlinus n'y écrit
+plus rien sans accord : il vérifie que la liste des histoires reste lisible,
+prévient, et demande s'il faut continuer. L'accord vaut pour cette version
+seulement.
+
 ## Brancher la boîte
 
 Merlinus parle à la boîte sur son propre réseau Wi-Fi, sans Internet ni compte :

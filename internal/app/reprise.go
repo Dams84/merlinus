@@ -61,8 +61,15 @@ func (a *App) attendreRetour(c *device.Client, mac string, arretPossible bool, c
 			return errIHM("err_autre_boite_anonyme")
 		}
 		if err == nil {
-			var clair []byte
+			// Une mise a jour a pu etre installee pendant l'absence.
 			c.SetTimeout(15 * time.Second)
+			if err = a.controlerEcriture(c, mac); err != nil && !c.Rompue() {
+				log.Printf("publication %s : reprise abandonnee (%v)", mac, err)
+				return err
+			}
+		}
+		if err == nil {
+			var clair []byte
 			if _, clair, err = a.lirePlaylistBoite(c); err == nil {
 				for _, connue := range connues {
 					if bytes.Equal(clair, connue) {
