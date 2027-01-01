@@ -133,7 +133,7 @@
 .ctl-metrics{display:flex;align-items:center;gap:6px;font-family:"Quicksand";font-weight:700;font-size:12px;color:var(--muted);margin-top:1px}
 .ctl-alerte{color:var(--danger);margin-left:5px;display:inline-flex;align-items:center}
 .ctl-alerte .ic{width:15px;height:15px;display:block}
-.ctl-metrics .add{color:var(--ok)} .ctl-metrics .rem{color:var(--danger)} .ctl-metrics .sep{opacity:.45}
+.ctl-metrics .add{color:var(--ok)} .ctl-metrics .rem{color:var(--danger)} .ctl-metrics .mod{color:var(--accent)} .ctl-metrics .sep{opacity:.45}
 
 /* Statut + édition du nom dans la popup */
 .ac-status{font-family:"Nunito";font-weight:600}
@@ -406,6 +406,7 @@
 .bt-ren:hover{color:var(--accent);background:var(--bg)}
 .bt-ok{border:0;border-radius:9px;padding:8px 11px;cursor:pointer;font-weight:700;background:var(--accent);color:#fff;flex:0 0 auto}
 .bt-ok.ghost{background:var(--bg);color:var(--muted)}
+.bt-badge.mod{background:var(--accent-soft);color:var(--accent)}
 .bt-badge.neuf{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 /* Drag & drop des catégories */
 .bt-grip{cursor:grab;color:var(--muted);opacity:.5;width:16px;text-align:center;padding:0;flex:0 0 auto;user-select:none;font-size:14px;line-height:1}
@@ -437,11 +438,11 @@
 .gauge .fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent),var(--c-calme));transition:width .4s}
 .gauge-cap{color:var(--muted);font-size:12.5px;margin-top:7px}
 .gauge-cap.warn{color:var(--danger);font-weight:700}
-.counters{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.counters{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:18px 0}
 .counter{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px 12px;text-align:center}
 .counter .v{font-family:"Quicksand";font-weight:700;font-size:24px;font-variant-numeric:tabular-nums}
 .counter .k{font-size:12px;color:var(--muted);margin-top:2px;font-weight:600}
-.counter.add .v{color:var(--ok)} .counter.rem .v{color:var(--danger)}
+.counter.add .v{color:var(--ok)} .counter.rem .v{color:var(--danger)} .counter.mod .v{color:var(--accent)}
 .sync-btn{width:100%;font-family:"Quicksand";font-weight:700;font-size:16px;color:#fff;border:0;border-radius:16px;
   padding:15px;cursor:pointer;background:linear-gradient(135deg,var(--accent),#6a5ccf);box-shadow:var(--shadow);
   transition:.16s;display:flex;align-items:center;justify-content:center;gap:10px}
@@ -596,6 +597,7 @@
 .ep-del .ic,.ep-undo .ic{width:16px;height:16px}
 .ep-del:disabled,.ep-undo:disabled{opacity:.5;cursor:default}
 .ep-badge.ajout{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.ep-badge.modif{background:var(--accent-soft);color:var(--accent)}
 .ep-badge.surboite{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .ep-badge.attente{background:none;padding:0;border-radius:0;color:var(--muted);font-weight:600;font-style:italic;opacity:.75;max-width:180px;overflow:hidden;text-overflow:ellipsis}
 .ep-badge.suppr{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}

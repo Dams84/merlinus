@@ -58,6 +58,18 @@ function compterEtat(n, cle, anc) {
   let c = 0; for (const x of n.child) c += compterEtat(x, cle, marque); return c;
 }
 
+// modifie : deja sur la boite, avec une image ou un titre a envoyer (meme regle
+// que EtatsBoite cote Go). Un ajout part en entier, il n'est pas "modifie".
+function modifie(n) { return !n._new && !n._rem && (!!n._img || titre(n) !== (n.title || '')); }
+// compterModifs : noeuds modifies sous n, lui compris. Un retrait l'emporte sur
+// la modification, pour tout ce qu'il contient.
+function compterModifs(n) {
+  if (n._rem || n._new) return 0;
+  let c = modifie(n) ? 1 : 0;
+  if (estConteneur(n)) for (const x of n.child) c += compterModifs(x);
+  return c;
+}
+
 // tagsConteneur : pastilles agregees d'une categorie / serie -> nombre d'histoires
 // nouvelles ("X nouvelle(s)", vert) et a supprimer ("Y a supprimer", rouge).
 function tagsConteneur(node) {
@@ -66,6 +78,8 @@ function tagsConteneur(node) {
   let h = '';
   if (nbNew > 0) h += '<span class="bt-badge neuf">' + plur(nbNew, 'ihm_arbre_neuf_un', 'ihm_arbre_neuf_n') + '</span>';
   else if (node._new) h += '<span class="bt-badge neuf">' + t('ihm_arbre_neuf') + '</span>'; // conteneur neuf encore vide
+  const nbMod = compterModifs(node);
+  if (nbMod > 0) h += '<span class="bt-badge mod">' + plur(nbMod, 'ihm_arbre_mod_un', 'ihm_arbre_mod_n') + '</span>';
   if (nbRem > 0) h += '<span class="bt-badge rem">' + t('ihm_arbre_rem_n', { n: nbRem }) + '</span>';
   return h;
 }
@@ -313,6 +327,7 @@ export function creerVueArbre(opts) {
         + illustration(node, 'hist', path, !rem)
         + '<span class="bt-nom">' + esc(titre(node)) + '</span>'
         + etoileFav(node.uuid)
+        + (!rem && modifie(node) ? '<span class="bt-badge mod">' + t('ihm_arbre_mod') + '</span>' : '')
         + (node._new ? '<span class="bt-badge neuf">' + t('ihm_arbre_neuf') + '</span>' : '')
         + tailleSpan(node)
         + (ancRem ? '<span class="bt-badge rem">' + t('ihm_arbre_a_retirer') + '</span>' : boutonRem(path, rem))
@@ -629,7 +644,8 @@ export function creerVueArbre(opts) {
     arbreActuel() { return arbre; },
     vide() { gen++; arbre = []; render(); },
     // compteurs : histoires sur la boite (a retirer comprises), a ajouter, a
-    // retirer (cascade prise en compte).
+    // retirer (cascade prise en compte) ; et elements (dossiers compris) dont
+    // l'image ou le titre est a envoyer.
     compteurs() {
       let on = 0, rem = 0, add = 0;
       const walk = (n, anc, ancNew) => {
@@ -645,7 +661,7 @@ export function creerVueArbre(opts) {
         for (const c of n.child) walk(c, r, nw);
       };
       arbre.forEach((c) => walk(c, false, false));
-      return { surBoite: on, aRetirer: rem, aAjouter: add };
+      return { surBoite: on, aRetirer: rem, aAjouter: add, aModifier: arbre.reduce((s, c) => s + compterModifs(c), 0) };
     },
   };
 }

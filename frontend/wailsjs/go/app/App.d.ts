@@ -89,9 +89,9 @@ export function RenommerHistoirePerso(arg1:string,arg2:string):Promise<void>;
 
 export function RestaurerBoite(arg1:string):Promise<void>;
 
-export function RetablirAjouts(arg1:string):Promise<void>;
-
 export function ResumerSynchro(arg1:string):Promise<app.ResumeSync>;
+
+export function RetablirAjouts(arg1:string):Promise<void>;
 
 export function RetirerBoite(arg1:string):Promise<void>;
 

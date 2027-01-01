@@ -404,11 +404,12 @@ type EtatsUUID struct {
 	SurBoite     []string `json:"surBoite"`
 	AttenteAjout []string `json:"attenteAjout"`
 	AttenteSuppr []string `json:"attenteSuppr"`
-	Favoris      []string `json:"favoris"` // UUID favoris lus de fav.bin (lecture seule)
+	Modifies     []string `json:"modifies"` // sur la boite et gardes, mais image ou titre a envoyer
+	Favoris      []string `json:"favoris"`  // UUID favoris lus de fav.bin (lecture seule)
 }
 
 func (a *App) EtatsBoite(mac string) EtatsUUID {
-	e := EtatsUUID{SurBoite: []string{}, AttenteAjout: []string{}, AttenteSuppr: []string{}, Favoris: []string{}}
+	e := EtatsUUID{SurBoite: []string{}, AttenteAjout: []string{}, AttenteSuppr: []string{}, Modifies: []string{}, Favoris: []string{}}
 	if data, err := store.Load(ficFavoris(mac)); err == nil {
 		_ = json.Unmarshal(data, &e.Favoris)
 		if e.Favoris == nil {
@@ -438,6 +439,8 @@ func (a *App) EtatsBoite(mac string) EtatsUUID {
 							e.AttenteSuppr = append(e.AttenteSuppr, w.UUID)
 						case n:
 							e.AttenteAjout = append(e.AttenteAjout, w.UUID)
+						case w.Img != "" || titreTravail(w) != w.Title:
+							e.Modifies = append(e.Modifies, w.UUID)
 						}
 					}
 					if w.Child != nil {
