@@ -30,6 +30,22 @@ export namespace app {
 	        this.octets = source["octets"];
 	    }
 	}
+	export class HistoireSurBoite {
+	    uuid: string;
+	    octets: number;
+	    surPC: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoireSurBoite(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.uuid = source["uuid"];
+	        this.octets = source["octets"];
+	        this.surPC = source["surPC"];
+	    }
+	}
 	export class ApercuRetour {
 	    ajouts: HistoireResume[];
 	    retraits: HistoireResume[];
