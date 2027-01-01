@@ -100,6 +100,22 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class DossierPerso {
+	    id: string;
+	    nom: string;
+	    parent: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DossierPerso(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.nom = source["nom"];
+	        this.parent = source["parent"];
+	    }
+	}
 	export class EchecImport {
 	    nom: string;
 	    erreur: string;
@@ -211,6 +227,7 @@ export namespace app {
 	    duree: number;
 	    img?: string;
 	    referencee: boolean;
+	    dossier?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new HistoirePerso(source);
@@ -227,6 +244,7 @@ export namespace app {
 	        this.duree = source["duree"];
 	        this.img = source["img"];
 	        this.referencee = source["referencee"];
+	        this.dossier = source["dossier"];
 	    }
 	}
 	export class HistoireResume {
@@ -317,6 +335,7 @@ export namespace app {
 	}
 	export class ResultatImport {
 	    importes: number;
+	    uuids: string[];
 	    echecs: EchecImport[];
 	
 	    static createFrom(source: any = {}) {
@@ -326,6 +345,7 @@ export namespace app {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.importes = source["importes"];
+	        this.uuids = source["uuids"];
 	        this.echecs = this.convertValues(source["echecs"], EchecImport);
 	    }
 	
