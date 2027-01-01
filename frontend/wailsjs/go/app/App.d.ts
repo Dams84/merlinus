@@ -9,6 +9,8 @@ export function ArbreBoite(arg1:string):Promise<Array<playlist.Node>>;
 
 export function ArbreTravail(arg1:string):Promise<string>;
 
+export function ArreterSynchro():Promise<void>;
+
 export function ArreterVeille():Promise<void>;
 
 export function Boites():Promise<Array<app.Boite>>;
@@ -86,6 +88,8 @@ export function RegleHeure(arg1:string):Promise<boolean>;
 export function RenommerHistoirePerso(arg1:string,arg2:string):Promise<void>;
 
 export function RestaurerBoite(arg1:string):Promise<void>;
+
+export function ResumerSynchro(arg1:string):Promise<app.ResumeSync>;
 
 export function RetirerBoite(arg1:string):Promise<void>;
 

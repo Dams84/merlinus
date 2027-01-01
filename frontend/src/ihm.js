@@ -15,8 +15,9 @@ import { fmtOctets, fmtDuree } from './format.js';
 import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
 import { gererFenetre, confirmer, annoncer } from './fenetre.js';
+import { ouvrirResume } from './resume-sync.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
@@ -180,6 +181,7 @@ function shell() {
               <div class="sync-prog-top"><span id="syncProgLabel"></span><span id="syncProgPct"></span></div>
               <div class="sync-prog-bar"><i id="syncProgFill"></i></div>
               <div class="sync-prog-info"><span id="syncProgDetail"></span><span id="syncProgEta"></span></div>
+              <button class="opt-btn" id="syncStop" type="button">${t('ihm_sync_arreter')}</button>
             </div>
             <div class="sync-msg" id="syncMsg" hidden></div>
             <div class="hint"><h4>${t('ihm_boite_hint_titre')}</h4>
@@ -1837,10 +1839,26 @@ export async function monterIHM(app) {
   }
   function cacherProgres() { const prog = q('#syncProg'); if (prog) prog.hidden = true; }
 
+  // Arret demande : pris en compte entre deux fichiers (cf. ArreterSynchro).
+  const btnStop = q('#syncStop');
+  btnStop.addEventListener('click', () => {
+    btnStop.disabled = true; btnStop.textContent = t('ihm_sync_arret');
+    ArreterSynchro();
+  });
+
+  let resumeOuvert = false; // un double clic n'ouvre pas deux resumes
   q('#syncBtn').addEventListener('click', async function () {
     const btn = this;
     const b = box();
+    if (resumeOuvert || syncEnCours) return;
+    resumeOuvert = true;
+    try {
+      let resume = null, erreur = null;
+      try { resume = await ResumerSynchro(b.mac); } catch (e) { erreur = e; }
+      if (!await ouvrirResume(racine, { nom: b.name, resume, erreur })) return;
+    } finally { resumeOuvert = false; }
     syncEnCours = true; majEtatBoutons();
+    btnStop.hidden = false; btnStop.disabled = false; btnStop.textContent = t('ihm_sync_arreter');
     let libererSync;
     finSync = new Promise((r) => { libererSync = r; });
     app.classList.add('sync-lock'); // ajouts / retraits du catalogue et de Mes histoires figes
@@ -1849,7 +1867,12 @@ export async function monterIHM(app) {
     majProgres(t('ihm_sync_prepa'), 0);
     q('#boxCats').classList.add('tree-lock'); // pas d'edition de l'arbre pendant la synchro
     pausePoll(); // le ping recurrent doit s'arreter pendant la synchro (socket mono-usage)
-    const off = EventsOn('sync:progres', (m) => { if (m) majProgres(m.libelle, m.pct, m); });
+    const off = EventsOn('sync:progres', (m) => {
+      if (!m) return;
+      majProgres(m.libelle, m.pct, m);
+      // La nouvelle liste part : il n'y a plus rien a arreter.
+      if (m.libelle === 'prog_finalisation' || m.libelle === 'prog_liberation') btnStop.hidden = true;
+    });
     try {
       await PublierEditions(b.mac);
       majProgres(t('ihm_sync_done'), 100);
@@ -1862,8 +1885,9 @@ export async function monterIHM(app) {
       await rafraichirEtats(); // maj tags catalogue/perso ("A synchroniser" -> "Sur la boite")
     } catch (e) {
       cacherProgres();
-      btn.textContent = '✗ ' + t('ihm_boite_sync');
-      afficheMsg(msgErreur(e), 'err');
+      const arretee = String((e && e.message) || e).includes('err_sync_arretee');
+      if (!arretee) btn.textContent = '✗ ' + t('ihm_boite_sync');
+      afficheMsg(msgErreur(e), arretee ? '' : 'err');
     } finally {
       off();
       q('#boxCats').classList.remove('tree-lock');

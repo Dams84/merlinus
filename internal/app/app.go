@@ -138,6 +138,7 @@ type App struct {
 
 	ecriture         atomic.Bool // ecriture en cours sur la boite : ne pas fermer (fermeture.go)
 	quitterQuandMeme atomic.Bool
+	arretSync        atomic.Bool // arret demande pendant l'envoi (resumesync.go)
 
 	sonde joignabilite // delai de detection vu par EtatBoite (sous connMu)
 
@@ -987,6 +988,7 @@ func choisirPlaylist(lire func(string) ([]byte, error), existe func(string) (boo
 func (a *App) PublierEditions(mac string) error {
 	debut := time.Now()
 	log.Printf("publication %s : debut", mac)
+	a.arretSync.Store(false)
 	err := a.connecterPourEcrire(mac, func(c *device.Client) error { return a.publierEditions(c, mac) })
 	if err != nil {
 		log.Printf("publication %s : echec apres %s : %v", mac, time.Since(debut).Round(time.Second), err)
@@ -1118,6 +1120,9 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// Non bloquant : sans reponse fiable, on publie sans reparer.
 	aReparer := map[string]bool{}
 	for _, nom := range mediasAVerifier(publie, nouveaux) {
+		if err := a.siArret(mac); err != nil {
+			return err
+		}
 		if couverts[strings.TrimSuffix(nom, ".jpg")] {
 			continue // illustration deja dans les envois
 		}
@@ -1170,6 +1175,7 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// initiale). envoye = octets credites ; transfere = octets vraiment envoyes.
 	debut := time.Now()
 	var envoye, transfere int64
+	var dureeEnvoi time.Duration // passee a envoyer des fichiers entiers (cf. noterDebit)
 	nbEnvois := len(envois)
 	progres := func(libelle string, faits int, enCours int64) {
 		fait := envoye + enCours
@@ -1202,6 +1208,8 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// des heures, le journal doit dire ou elle en est.
 	dernierPalier := int64(0)
 	dejaPresents := 0
+	defer func() { noterDebit(mac, transfere, dureeEnvoi) }()
+	surBoite := playlist.UUIDs(reel)
 	journaliser := func(faits int) {
 		p := envoye * 10 / total // dizaines de % atteintes
 		if p <= dernierPalier {
@@ -1212,6 +1220,11 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 		log.Printf("publication %s : %d %%, %d/%d fichier(s), %s envoyes, %d deja sur la boite, %.0f Ko/s", mac, p*10, faits, nbEnvois, moLisible(envoye), dejaPresents, debit)
 	}
 	for i, e := range envois {
+		// Dernier arret possible avant pl_enc.bin : une fois ce fichier pose, la
+		// boite pourrait le charger d'elle-meme, autant aller au bout.
+		if err := a.siArret(mac); err != nil {
+			return err
+		}
 		libelle := "prog_envoi_images"
 		if e.histoire {
 			libelle = "prog_envoi_histoires"
@@ -1244,6 +1257,10 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 				continue
 			}
 		}
+		if u, _, _ := strings.Cut(e.nom, "."); e.nom != nomPlaylist && !surBoite[u] {
+			noterEnvoi(mac, e.nom)
+		}
+		debutFichier := time.Now()
 		if err := televerserBride(c, e.nom, data, func(envoyeFichier int64) {
 			progres(libelle, i, envoyeFichier)
 		}); err != nil {
@@ -1252,6 +1269,7 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 		}
 		envoye += int64(len(data))
 		transfere += int64(len(data))
+		dureeEnvoi += time.Since(debutFichier)
 		progres(libelle, i+1, 0)
 		journaliser(i + 1)
 		if e.nom != nomPlaylist {
