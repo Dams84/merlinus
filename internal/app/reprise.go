@@ -20,6 +20,11 @@ var (
 	attenteRetour = 10 * time.Minute
 	// pauseRetour : entre deux essais de reconnexion.
 	pauseRetour = 2 * time.Second
+	// intervalleSigne : signe de vie (op2) entre deux fichiers. La vraie boite
+	// quitte le mode transfert apres environ 3 minutes d'envoi ; d'autres outils la
+	// pinguent toutes les 10 s pour garder la liaison. Effet sur ce delai : a
+	// confirmer en reel, et sans risque sinon.
+	intervalleSigne = 10 * time.Second
 )
 
 // maxCoupures : coupures de suite sur un meme fichier avant d'abandonner.

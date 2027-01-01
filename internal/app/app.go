@@ -1275,7 +1275,7 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		noterBatterie(c, mac)
 	}
 	// Coupure de la liaison : attend la boite, puis le meme fichier est repris.
-	coupures := 0
+	coupures, dernierSigne := 0, time.Now()
 	reprendre := func(i int, e envoi, cause error) error {
 		if coupures++; coupures > maxCoupures {
 			return errIHM("err_envoi_echoue")
@@ -1294,6 +1294,14 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		// boite pourrait le charger d'elle-meme, autant aller au bout.
 		if err := a.siArret(mac); err != nil {
 			return err
+		}
+		if time.Since(dernierSigne) >= intervalleSigne {
+			dernierSigne = time.Now()
+			if err := c.Ping(); err != nil && c.Rompue() {
+				if err := reprendre(i, e, err); err != nil {
+					return err
+				}
+			}
 		}
 		libelle := "prog_envoi_images"
 		if e.histoire {
