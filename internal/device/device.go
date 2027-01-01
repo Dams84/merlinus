@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -62,6 +63,9 @@ func (c *Client) rompre(err error) error {
 	return err
 }
 
+// ErrAutreBoite : la boite jointe apres une coupure n'est pas celle d'avant.
+var ErrAutreBoite = errors.New("apres reconnexion, l'enceinte n'est plus la meme")
+
 // pret garantit une connexion saine avant d'envoyer une commande : si la
 // precedente a ete rompue, en ouvre une autre et verifie que c'est toujours la
 // meme boite (on ne doit jamais ecrire sur une autre apres un changement de Wi-Fi).
@@ -82,7 +86,7 @@ func (c *Client) pret() error {
 		}
 		if m != attendue {
 			c.mac = attendue
-			return c.rompre(fmt.Errorf("apres reconnexion, l'enceinte n'est plus la meme"))
+			return c.rompre(ErrAutreBoite)
 		}
 	}
 	return nil

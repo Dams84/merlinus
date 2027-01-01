@@ -1208,6 +1208,32 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 	if len(aReparer) > 0 {
 		log.Printf("publication %s : %d media(s) absent(s) de la boite, renvoye(s)", mac, len(aReparer))
 	}
+	// Apres une coupure suivie d'un nouveau lancement, ce que la boite a deja recu
+	// passe en dernier : elle met presque autant de temps a le verifier qu'a le
+	// recevoir, et pourrait couper a nouveau avant le premier fichier manquant.
+	inventaire := inventaireBoite(mac)
+	recu := func(e envoi) bool {
+		t, ok := inventaire[e.nom]
+		return ok && !aReparer[e.nom] && int64(t) == e.taille
+	}
+	slices.SortStableFunc(envois, func(x, y envoi) int {
+		switch rx, ry := recu(x), recu(y); {
+		case rx == ry:
+			return 0
+		case ry:
+			return -1
+		}
+		return 1
+	})
+	premierRecu := len(envois)
+	var octetsRecus int64
+	for i, e := range envois {
+		if recu(e) {
+			premierRecu = min(premierRecu, i)
+			octetsRecus += e.taille
+		}
+	}
+	nbRecus := len(envois) - premierRecu
 	envois = append(envois, envoi{nom: nomPlaylist, data: plEnc, taille: int64(len(plEnc))})
 
 	var total int64
@@ -1220,7 +1246,7 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 
 	// Controle d'espace AVANT tout envoi (cf. espace.go) : les retraits ne
 	// liberent leur place qu'a l'adoption de l'arbre, apres les envois.
-	connus := inventaireBoite(mac)
+	connus := inventaire
 	for nom := range aReparer {
 		delete(connus, nom) // inventaire perime : le fichier a ete efface
 	}
@@ -1232,12 +1258,17 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		return err
 	}
 	log.Printf("publication %s : %d fichier(s) a envoyer (%s), arbre de %d noeud(s)", mac, len(envois), moLisible(total), len(playlist.UUIDs(publie)))
+	if nbRecus > 0 {
+		log.Printf("publication %s : %d fichier(s) deja recus (%s), verifies en dernier", mac, nbRecus, moLisible(octetsRecus))
+	}
+	noterBatterie(c, mac)
 
 	// Avancement : pourcentage sur les octets (fichiers deja presents credites),
 	// temps restant estime sur le debit REELLEMENT transfere (comme la sauvegarde
 	// initiale). envoye = octets credites ; transfere = octets vraiment envoyes.
 	debut := time.Now()
-	var envoye, transfere int64
+	// Les fichiers deja recus sont credites d'emblee : ils ne comptent plus apres.
+	envoye, transfere := octetsRecus, int64(0)
 	var dureeEnvoi time.Duration // passee a envoyer des fichiers entiers (cf. noterDebit)
 	nbEnvois := len(envois)
 	// histoiresAvant[i] : histoires dont le son est dans les i premiers fichiers.
@@ -1249,9 +1280,11 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		}
 	}
 	progres := func(libelle string, faits int, enCours int64) {
-		fait := envoye + enCours
+		fait := min(total, envoye+enCours)
+		// Les fichiers deja recus, verifies en dernier, sont faits depuis le debut.
+		faits = max(faits, min(faits+nbRecus, nbEnvois-1))
 		eta := int64(-1)
-		if ec := time.Since(debut).Seconds(); ec > 1 && transfere+enCours > 0 {
+		if ec := time.Since(debut).Seconds(); ec > 1 && transfere+enCours > 0 && total > fait && libelle != "prog_attente_boite" {
 			eta = int64(float64(total-fait) / (float64(transfere+enCours) / ec))
 		}
 		a.emitProgresSync(ProgresSync{
@@ -1278,7 +1311,7 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 	}
 	// Journal d'avancement par paliers de 10 % (octets) : une synchro peut durer
 	// des heures, le journal doit dire ou elle en est.
-	dernierPalier := int64(0)
+	dernierPalier := octetsRecus * 10 / total
 	dejaPresents := 0
 	// Envoi interrompu : la jauge doit compter ce qui est arrive, sans attendre la
 	// prochaine connexion. Une publication reussie relit l'espace sur la boite.
@@ -1301,8 +1334,24 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		dernierPalier = p
 		debit := float64(transfere) / time.Since(debut).Seconds() / 1024
 		log.Printf("publication %s : %d %%, %d/%d fichier(s), %s envoyes, %d deja sur la boite, %.0f Ko/s", mac, p*10, faits, nbEnvois, moLisible(envoye), dejaPresents, debit)
+		noterBatterie(c, mac)
 	}
-	for i, e := range envois {
+	// Coupure de la liaison : attend la boite, puis le meme fichier est repris.
+	coupures := 0
+	reprendre := func(i int, e envoi, cause error) error {
+		if coupures++; coupures > maxCoupures {
+			return errIHM("err_envoi_echoue")
+		}
+		log.Printf("publication %s : liaison coupee a %d/%d, sur %s (%v), attente de la boite", mac, i, nbEnvois, e.nom, cause)
+		coupure := time.Now()
+		progres("prog_attente_boite", i, 0)
+		err := a.attendreRetour(c, mac, e.nom != nomPlaylist, bin, clairPl)
+		c.SetTimeout(60 * time.Second)
+		debut = debut.Add(time.Since(coupure)) // l'attente ne compte pas dans le debit
+		return err
+	}
+	for i := 0; i < nbEnvois; i++ {
+		e := envois[i]
 		// Dernier arret possible avant pl_enc.bin : une fois ce fichier pose, la
 		// boite pourrait le charger d'elle-meme, autant aller au bout.
 		if err := a.siArret(mac); err != nil {
@@ -1325,11 +1374,21 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		if e.nom != nomPlaylist && verifReprise {
 			sum := sha256.Sum256(data)
 			present, identique, err := c.IsFileExist(e.nom, sum[:])
+			if err != nil && c.Rompue() {
+				if err := reprendre(i, e, err); err != nil {
+					return err
+				}
+				i-- // meme fichier
+				continue
+			}
 			if err != nil {
 				verifReprise = false
 				log.Printf("reprise : IsFileExist indisponible (%v), envoi integral", err)
 			} else if present && identique {
-				envoye += int64(len(data))
+				coupures = 0
+				if i < premierRecu {
+					envoye += int64(len(data))
+				}
 				noterSurBoite(e.nom, len(data))
 				progres("prog_deja_sur_boite", i+1, 0)
 				dejaPresents++
@@ -1348,9 +1407,19 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 			progres(libelle, i, envoyeFichier)
 		}); err != nil {
 			log.Printf("publication %s : envoi de %s (%s) echoue : %v", mac, e.nom, moLisible(int64(len(data))), err)
-			return errIHM("err_envoi_echoue")
+			if !c.Rompue() {
+				return errIHM("err_envoi_echoue") // refus de la boite
+			}
+			if err := reprendre(i, e, err); err != nil {
+				return err
+			}
+			i-- // meme fichier
+			continue
 		}
-		envoye += int64(len(data))
+		coupures = 0
+		if i < premierRecu || e.nom == nomPlaylist {
+			envoye += int64(len(data))
+		}
 		transfere += int64(len(data))
 		dureeEnvoi += time.Since(debutFichier)
 		progres(libelle, i+1, 0)
