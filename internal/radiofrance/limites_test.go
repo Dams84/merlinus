@@ -137,20 +137,31 @@ func TestLimiteur(t *testing.T) {
 
 // Un aod refuse fait echouer toute la serie (pas de liste partielle) et les
 // resolutions restantes ne sont pas envoyees.
+//
+// L'ordre des resolutions n'est pas garanti : le refus porte sur la premiere
+// recue, quel que soit l'episode, et celles deja en vol n'aboutissent qu'une
+// fois ce refus pris en compte par le client.
 func TestFeedAodRefuse(t *testing.T) {
 	c, f := nouveauClient(t)
+	var refuse atomic.Bool
 	serieAod(t, f, "franceinter/podcasts/serie-x", 40, func(i int) func(http.ResponseWriter, *http.Request) {
-		if i == 0 {
-			return statut(http.StatusForbidden)
+		return func(w http.ResponseWriter, r *http.Request) {
+			if refuse.CompareAndSwap(false, true) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			for fin := time.Now().Add(time.Second); c.suspendu() == nil && time.Now().Before(fin); {
+				time.Sleep(time.Millisecond)
+			}
+			aod("https://cdn.test/x/ITEMA_"+string(rune('a'+i))+".mp3")(w, r)
 		}
-		return aod("https://cdn.test/x/ITEMA_" + string(rune('a'+i)) + ".mp3")
 	})
 	eps, err := c.EpisodesArrierePlan("franceinter/podcasts/serie-x")
 	if _, ok := EstRefus(err); !ok {
 		t.Fatalf("refus attendu : %v (%d episodes)", err, len(eps))
 	}
-	if n := nbAppelsPrefixe(f, hote+"/transistor/aod/"); n >= 40 {
-		t.Errorf("%d aod envoyes malgre le refus", n)
+	if n := nbAppelsPrefixe(f, hote+"/transistor/aod/"); n > aodFond {
+		t.Errorf("%d aod envoyes malgre le refus (au plus %d en vol)", n, aodFond)
 	}
 }
 
