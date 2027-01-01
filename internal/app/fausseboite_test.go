@@ -34,6 +34,7 @@ type fausseBoite struct {
 	journal  []string // operations recues, dans l'ordre ("upload x", "get x", "suppr x")
 
 	// Pannes injectees.
+	coupeApres   string           // la connexion est coupee apres avoir repondu au GetFile de ce nom
 	refusUpload  map[string]bool  // acquittement d'upload en echec (statut FAIL_WRITE)
 	coupeGet     map[string]bool  // la connexion est coupee au GetFile de ce nom
 	tailleFausse map[string]int   // l'inventaire (op12) annonce cette taille
@@ -189,7 +190,7 @@ func (b *fausseBoite) servir(conn net.Conn) bool {
 		delete(b.fichiers, string(p))
 		return b.repondre(conn, op, []byte{0})
 	case protocol.OpGetFile:
-		return b.envoyerFichier(conn, string(p))
+		return b.envoyerFichier(conn, string(p)) && string(p) != b.coupeApres
 	case protocol.OpUploadFile:
 		return b.recevoirFichier(conn, p)
 	}

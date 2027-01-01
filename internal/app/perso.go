@@ -45,7 +45,7 @@ type HistoirePerso struct {
 func (a *App) persoReferencees() map[string]bool {
 	ref := map[string]bool{}
 	for _, mac := range store.SousDossiers("travail/boites") {
-		data, err := store.Load(ficTravail(mac))
+		data, err := lireTravail(mac)
 		if err != nil {
 			continue
 		}
@@ -151,12 +151,12 @@ func (a *App) ListerHistoiresPerso() ([]HistoirePerso, error) {
 
 // ImporterHistoirePerso ouvre un selecteur de fichiers natif (selection
 // MULTIPLE), puis importe les fichiers choisis (cf. importerFichiers). Liste
-// vide si annulation.
-func (a *App) ImporterHistoirePerso() (ResultatImport, error) {
+// vide si annulation. titre : celui de la fenetre, dans la langue de l'IHM.
+func (a *App) ImporterHistoirePerso(titre string) (ResultatImport, error) {
 	dossier := dossierImport()
 	finSurveillance := surveillerOuvertureDialogue()
 	chemins, err := wailsruntime.OpenMultipleFilesDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title:            "Choisir un ou plusieurs fichiers audio",
+		Title:            titre,
 		DefaultDirectory: dossier,
 		Filters: []wailsruntime.FileFilter{
 			{DisplayName: "Audio (mp3, m4a, aac)", Pattern: "*.mp3;*.m4a;*.aac;*.mp4"},

@@ -60,9 +60,20 @@ func feuillesSous(w wNode, out map[string]bool) {
 	}
 }
 
+// conteneursSous collecte les uuids des conteneurs sous un noeud, lui compris.
+func conteneursSous(w wNode, out map[string]bool) {
+	if w.Child == nil {
+		return
+	}
+	out[w.UUID] = true
+	for _, c := range *w.Child {
+		conteneursSous(c, out)
+	}
+}
+
 // reconcilierLocal nettoie l'arbre de travail en arbre boite. Renvoie l'arbre
 // (contenu utilisateur, hors categories systeme), les illustrations a televerser
-// et l'ensemble des feuilles RETIREES intentionnellement (pour l'anti-wipe).
+// et l'ensemble des noeuds RETIRES intentionnellement (pour l'anti-wipe).
 func reconcilierLocal(travail []wNode) ([]*playlist.Node, []imgUpload, map[string]bool, []string, error) {
 	var images []imgUpload
 	var nouveaux []string
@@ -72,6 +83,7 @@ func reconcilierLocal(travail []wNode) ([]*playlist.Node, []imgUpload, map[strin
 	conv = func(w wNode) (*playlist.Node, error) {
 		if w.Rem {
 			feuillesSous(w, retirees) // retrait intentionnel (cascade)
+			conteneursSous(w, retirees)
 			return nil, nil
 		}
 		if w.New {

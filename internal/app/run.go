@@ -128,10 +128,15 @@ func Run(assets embed.FS, icone, wailsJSON []byte) error {
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
 		// Glisser-deposer de fichiers : Wails renvoie les chemins absolus des
 		// fichiers laches sur un element marque `--wails-drop-target: drop`.
-		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true},
-		OnStartup:   a.startup,
-		Logger:      journalWails{},
-		Bind:        []interface{}{a},
+		DragAndDrop:   &options.DragAndDrop{EnableFileDrop: true},
+		OnStartup:     a.startup,
+		OnBeforeClose: a.avantFermeture,
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId:               "merlinus-7c1f6b0e-2d0b-4f0a-9a52-5b0a5d3c1e77",
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) { a.secondeInstance() },
+		},
+		Logger: journalWails{},
+		Bind:   []interface{}{a},
 		Windows: &windows.Options{
 			WebviewUserDataPath: profilWebview,
 			// Options non nulles : Wails applique alors leurs valeurs zero, qui

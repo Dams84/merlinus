@@ -48,6 +48,9 @@ func CheminAudio(uuid, ext string) string { return cheminMedia(uuid, ext) }
 const uaNav = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
 	"(KHTML, like Gecko) Chrome/120 Safari/537.36"
 
+// plafondTelechargement : au-dela, le fichier est refuse (variable pour les tests).
+var plafondTelechargement int64 = 200 << 20
+
 func telecharger(url string) ([]byte, string, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
@@ -63,7 +66,11 @@ func telecharger(url string) ([]byte, string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 200<<20)) // plafond 200 Mo
+	data, err := io.ReadAll(io.LimitReader(resp.Body, plafondTelechargement+1))
+	if err == nil && int64(len(data)) > plafondTelechargement {
+		// Jamais de troncature muette : l'histoire s'arreterait au milieu.
+		return nil, "", fmt.Errorf("fichier trop gros (plus de %d Mo)", plafondTelechargement>>20)
+	}
 	return data, resp.Header.Get("Content-Type"), err
 }
 
@@ -126,28 +133,59 @@ func PreparerEpisode(uuid, audioURL, imageURL string) (string, error) {
 	return ext, nil
 }
 
-// normaliserAudio ramene l'audio a un format lisible par la boite : mp3 tel
-// quel, ou m4a (AAC-LC) remuxe en aac (ADTS). Refuse le reste avec un message
-// clair (a signaler comme histoire non-telechargeable).
+// normaliserAudio ramene l'audio a un format lisible par la boite : mp3 ou aac
+// (ADTS) tels quels, ou m4a (AAC-LC) remuxe en aac. Le CONTENU decide : une page
+// d'erreur ou de portail Wi-Fi servie sous un nom en .mp3 donnerait une histoire
+// muette. Refuse le reste avec un message clair.
 func normaliserAudio(url, ct string, data []byte) (ext string, out []byte, err error) {
-	u := cheminSansQuery(url)
-	ctl := strings.ToLower(ct)
-	switch {
-	case strings.HasSuffix(u, ".mp3") || strings.HasPrefix(ctl, "audio/mpeg"):
+	switch formatAudio(data) {
+	case "mp3":
 		return "mp3", data, nil
-	case strings.HasSuffix(u, ".aac") || strings.HasPrefix(ctl, "audio/aac"):
+	case "aac":
 		return "aac", data, nil
-	case strings.HasSuffix(u, ".m4a") || strings.HasSuffix(u, ".mp4") ||
-		strings.HasPrefix(ctl, "audio/mp4") || strings.HasPrefix(ctl, "audio/x-m4a") ||
-		strings.HasPrefix(ctl, "video/mp4"):
+	case "mp4":
 		aac, err := RemuxerAACenADTS(data)
 		if err != nil {
 			return "", nil, fmt.Errorf("audio m4a non convertible : %w", err)
 		}
 		return "aac", aac, nil
-	default:
-		return "", nil, fmt.Errorf("format audio non pris en charge (type %q) : la boite ne lit que mp3/aac", ct)
 	}
+	return "", nil, fmt.Errorf("le contenu n'est pas un audio mp3, aac ou m4a (type %q)", ct)
+}
+
+// formatAudio reconnait un audio a son contenu : "mp3", "aac" (ADTS), "mp4", ou
+// "" (autre chose).
+func formatAudio(data []byte) string {
+	if len(data) >= 12 && string(data[4:8]) == "ftyp" {
+		return "mp4"
+	}
+	id3 := false
+	if len(data) >= 10 && string(data[:3]) == "ID3" { // etiquette en tete : voir apres elle
+		id3 = true
+		t := 10 + int(data[6]&0x7F)<<21 + int(data[7]&0x7F)<<14 + int(data[8]&0x7F)<<7 + int(data[9]&0x7F)
+		data = data[min(t, len(data)):]
+	}
+	// Premiere trame, apres d'eventuels octets de remplissage. L'octet 0xFF est
+	// impossible dans un texte UTF-8 : une page web n'est jamais prise pour un audio.
+	for i := 0; i+2 < len(data) && i < 64<<10; i++ {
+		if data[i] != 0xFF {
+			continue
+		}
+		b, c := data[i+1], data[i+2]
+		switch {
+		case b&0xF6 == 0xF0:
+			return "aac"
+		case b&0xE0 == 0xE0 && b&0x18 != 0x08 && b&0x06 == 0x02 && c&0xF0 != 0xF0 && c&0x0C != 0x0C: // MPEG couche III
+			return "mp3"
+		}
+		if i == 0 && b == 0xD8 { // image JPEG
+			return ""
+		}
+	}
+	if id3 {
+		return "mp3" // etiquette plus longue qu'annonce : l'en-tete ID3 suffit
+	}
+	return ""
 }
 
 // PreparerImage telecharge et stocke une vignette 128 (illustration de serie),

@@ -5,11 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/louis49/merlinus/internal/device"
@@ -66,7 +69,10 @@ func uuidMediaValide(uuid string) error {
 func dirTravailBoite(mac string) string { return "travail/boites/" + macKey(mac) }
 func dirCacheBoite(mac string) string   { return "cache/boites/" + macKey(mac) }
 
-func ficArbre(mac string) string     { return dirCacheBoite(mac) + "/arbre.json" }
+// ficArbre : dernier arbre connu de la boite. Sous travail/ et non cache/ : le
+// menage de la bibliotheque s'y fie pour savoir quels medias garder (arbres
+// d'avant ce choix : migrerArbres).
+func ficArbre(mac string) string     { return dirTravailBoite(mac) + "/arbre.json" }
 func ficRapport(mac string) string   { return dirCacheBoite(mac) + "/rapport.json" }
 func ficTailles(mac string) string   { return dirCacheBoite(mac) + "/tailles.json" }
 func ficFavoris(mac string) string   { return dirCacheBoite(mac) + "/favoris.json" }
@@ -130,6 +136,9 @@ type App struct {
 
 	muImport sync.Mutex // un seul import de fichiers locaux a la fois
 
+	ecriture         atomic.Bool // ecriture en cours sur la boite : ne pas fermer (fermeture.go)
+	quitterQuandMeme atomic.Bool
+
 	sonde joignabilite // delai de detection vu par EtatBoite (sous connMu)
 
 	version string // version de l'application (voir version.go)
@@ -188,7 +197,7 @@ type Boite struct {
 }
 
 func (a *App) lireRegistre() []BoiteMeta {
-	data, err := store.Load(ficRegistre)
+	data, err := chargerJSON(ficRegistre, ficRegistreSecours)
 	if err != nil {
 		return nil
 	}
@@ -197,22 +206,33 @@ func (a *App) lireRegistre() []BoiteMeta {
 	return l
 }
 
-// modifierRegistre applique fn au registre sous verrou, puis l'ecrit. Un
-// registre present mais indecodable n'est JAMAIS reecrit (on y perdrait les
-// autres boites) : erreur journalisee, rien n'est modifie.
-func (a *App) modifierRegistre(fn func(l []BoiteMeta) []BoiteMeta) {
+// ficRegistreSecours : copie identique du registre, relue si celui-ci est abime.
+const ficRegistreSecours = "travail/boites-secours.json"
+
+// modifierRegistre applique fn au registre sous verrou, puis l'ecrit, avec sa
+// copie de secours. Un registre indecodable sans copie valide n'est JAMAIS
+// reecrit (on y perdrait les autres boites) : erreur, rien n'est modifie.
+func (a *App) modifierRegistre(fn func(l []BoiteMeta) []BoiteMeta) error {
 	a.muRegistre.Lock()
 	defer a.muRegistre.Unlock()
-	data, err := store.Load(ficRegistre)
-	if err != nil {
-		data = nil // absent (premiere utilisation) : registre vide
+	data, err := chargerJSON(ficRegistre, ficRegistreSecours)
+	if err == nil {
+		data, err = modifierListe(data, fn)
 	}
-	sortie, err := modifierListe(data, fn)
+	if err == nil {
+		err = sauverAvecSecours(ficRegistre, ficRegistreSecours, data)
+	}
 	if err != nil {
 		log.Printf("registre des boites non modifie : %v", err)
-		return
 	}
-	_ = store.Save(ficRegistre, sortie)
+	return err
+}
+
+// assurerSecoursRegistre cree la copie de secours des installations existantes.
+func (a *App) assurerSecoursRegistre() {
+	if store.Has(ficRegistre) && !store.Has(ficRegistreSecours) {
+		_ = a.modifierRegistre(func(l []BoiteMeta) []BoiteMeta { return l })
+	}
 }
 
 // modifierListe : coeur pur de modifierRegistre (decodage, fn, encodage).
@@ -227,8 +247,8 @@ func modifierListe(data []byte, fn func(l []BoiteMeta) []BoiteMeta) ([]byte, err
 }
 
 // majBoite applique maj a l'entree de la boite mac, si elle existe.
-func (a *App) majBoite(mac string, maj func(m *BoiteMeta)) {
-	a.modifierRegistre(func(l []BoiteMeta) []BoiteMeta {
+func (a *App) majBoite(mac string, maj func(m *BoiteMeta)) error {
+	return a.modifierRegistre(func(l []BoiteMeta) []BoiteMeta {
 		for i := range l {
 			if memeMAC(l[i].MAC, mac) {
 				maj(&l[i])
@@ -240,8 +260,8 @@ func (a *App) majBoite(mac string, maj func(m *BoiteMeta)) {
 
 // majMeta insere ou met a jour une boite dans le registre, en conservant le nom
 // choisi par l'utilisateur.
-func (a *App) majMeta(m BoiteMeta) {
-	a.modifierRegistre(func(l []BoiteMeta) []BoiteMeta {
+func (a *App) majMeta(m BoiteMeta) error {
+	return a.modifierRegistre(func(l []BoiteMeta) []BoiteMeta {
 		for i := range l {
 			if memeMAC(l[i].MAC, m.MAC) {
 				m.Nom = l[i].Nom                   // le nom choisi par l'utilisateur est conserve
@@ -329,16 +349,18 @@ func (a *App) Boites() []Boite {
 }
 
 // NommerBoite fixe le nom convivial d'une boite (prenom de l'enfant).
-func (a *App) NommerBoite(mac, nom string) {
-	a.majBoite(mac, func(m *BoiteMeta) { m.Nom = nom })
+func (a *App) NommerBoite(mac, nom string) error {
+	return a.majBoite(mac, func(m *BoiteMeta) { m.Nom = nom })
 }
 
 // SupprimerBoite retire la boite (RetirerBoite : registre, travail, cache) et
 // efface en plus sa sauvegarde. Les archives de restauration sont gardees (au
 // cas ou) ; la bibliotheque est globale : intacte.
-func (a *App) SupprimerBoite(mac string) {
-	a.RetirerBoite(mac)
-	store.RemoveDir(dirSauvegarde(mac))
+func (a *App) SupprimerBoite(mac string) error {
+	if err := a.RetirerBoite(mac); err != nil {
+		return err
+	}
+	return store.RemoveDir(dirSauvegarde(mac))
 }
 
 // ResultatMedia : issue d'un telechargement de media (audio ou illustration).
@@ -402,7 +424,7 @@ func (a *App) EtatsBoite(mac string) EtatsUUID {
 			})
 		}
 	}
-	if data, err := store.Load(ficTravail(mac)); err == nil {
+	if data, err := lireTravail(mac); err == nil {
 		var travail []wNode
 		if json.Unmarshal(data, &travail) == nil {
 			var walk func(ns []wNode, sousNew, sousRem bool)
@@ -474,18 +496,22 @@ func (a *App) EtatBoite() EtatConnexion {
 }
 
 // LireHoraires relit les plages configurees sur la boite. Appelee par l'IHM au
-// passage deconnecte -> connecte (pas a chaque sonde). Renvoie nil sans erreur
-// si la boite est occupee, injoignable, ou si ce n'est pas la boite attendue :
-// l'IHM reessaiera au prochain passage.
+// passage deconnecte -> connecte (pas a chaque sonde) et a l'ouverture de la
+// fenetre des horaires. L'echec est rendu : sans lecture reussie, l'IHM ne doit
+// ni afficher de valeurs inventees, ni permettre de les enregistrer.
 func (a *App) LireHoraires(mac string) (*device.Horaires, error) {
 	var res *device.Horaires
-	_ = a.sonderBoite(mac, func(c *device.Client) error {
+	err := a.sonderBoiteAttendre(mac, 5*time.Second, func(c *device.Client) error {
 		h, err := c.LireHoraires()
 		if err == nil {
 			res = &h
 		}
 		return err
 	})
+	if err != nil {
+		log.Printf("horaires %s : lecture impossible (%v)", mac, err)
+		return nil, errIHM("err_horaires_lecture")
+	}
 	return res, nil
 }
 
@@ -635,7 +661,7 @@ type EstimationStockage struct {
 // EstimationStockage calcule le differentiel a partir de l'arbre de travail. Sans
 // arbre de travail (aucune edition), renvoie 0/0. Calculable hors ligne.
 func (a *App) EstimationStockage(mac string) EstimationStockage {
-	data, err := store.Load(ficTravail(mac))
+	data, err := lireTravail(mac)
 	if err != nil || len(data) == 0 {
 		return EstimationStockage{}
 	}
@@ -827,7 +853,7 @@ func (a *App) NouveautesAccueil(mac string) []SerieNouveaute {
 			}
 		}
 	}
-	if d, e := store.Load(ficTravail(mac)); e == nil {
+	if d, e := lireTravail(mac); e == nil {
 		var trav []wNode
 		if json.Unmarshal(d, &trav) == nil {
 			var walk func([]wNode, bool)
@@ -990,7 +1016,10 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 
 	// Arbre a publier : editions de l'arbre de travail (LOCAL-FIRST, source de
 	// verite ; absentes -> republication a l'identique) et garde-fous.
-	travailJSON, _ := store.Load(ficTravail(mac))
+	travailJSON, err := lireTravail(mac)
+	if err != nil {
+		return err // surtout pas "aucune edition" : elles seraient perdues
+	}
 	prep, err := preparerArbre(reel, travailJSON)
 	if err != nil {
 		return err
@@ -1082,31 +1111,34 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 			return errIHM("err_contenu_incomplet", "nom", nomNoeud(u))
 		}
 	}
-	// Reparation (BUGS.md B2) : les .aac de l'arbre effaces par un clean_sd
-	// anterieur (Merlinus avant ce correctif, ou l'app officielle) sont
-	// renvoyes depuis la bibliotheque. Presence seule (op31 sans sha : rapide).
+	// Reparation (BUGS.md B2) : les medias de l'arbre effaces par un clean_sd
+	// anterieur sont renvoyes depuis la bibliotheque : .aac references, mais aussi
+	// .mp3 et .jpg quand l'app officielle a publie entre-temps un arbre sans cette
+	// histoire. Sans cela elle reviendrait dans la playlist, muette. Presence seule (op31 sans sha : rapide).
 	// Non bloquant : sans reponse fiable, on publie sans reparer.
 	aReparer := map[string]bool{}
-	for _, u := range aacAVerifier(publie, nouveaux) {
-		nom := u + ".aac"
+	for _, nom := range mediasAVerifier(publie, nouveaux) {
+		if couverts[strings.TrimSuffix(nom, ".jpg")] {
+			continue // illustration deja dans les envois
+		}
 		present, _, err := c.IsFileExist(nom, nil)
 		if err != nil {
-			log.Printf("publication %s : verification des .aac interrompue (%v)", mac, err)
+			log.Printf("publication %s : verification des medias interrompue (%v)", mac, err)
 			break
 		}
 		if present {
 			continue
 		}
-		ta, e := store.Size(library.CheminAudio(u, "aac"))
+		source := library.DirBibliotheque + "/" + nom
+		ta, e := store.Size(source)
 		if e != nil {
-			log.Printf("publication %s : %s absent de la boite et de la bibliotheque (%s)", mac, nom, nomNoeud(u))
 			continue
 		}
-		envois = append(envois, envoi{nom: nom, source: library.CheminAudio(u, "aac"), taille: ta, histoire: true})
+		envois = append(envois, envoi{nom: nom, source: source, taille: ta, histoire: !strings.HasSuffix(nom, ".jpg")})
 		aReparer[nom] = true
 	}
 	if len(aReparer) > 0 {
-		log.Printf("publication %s : %d .aac absent(s) de la boite, renvoye(s)", mac, len(aReparer))
+		log.Printf("publication %s : %d media(s) absent(s) de la boite, renvoye(s)", mac, len(aReparer))
 	}
 	envois = append(envois, envoi{nom: nomPlaylist, data: plEnc, taille: int64(len(plEnc))})
 
@@ -1235,6 +1267,11 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// load_playlist cote boite (lecture + dechiffrement + chargement du pl_enc.bin
 	// qu'on vient de televerser). Reponse [status:1][count:u16 LE] ; status 0 = OK.
 	c.SetTimeout(120 * time.Second)
+	// Note AVANT l'adoption ce qu'il faudra effacer : si la liaison coupe juste
+	// apres, la boite a deja le nouvel arbre et rien d'autre ne dirait quels
+	// fichiers y sont devenus inutiles (cf. menageboite.go).
+	aEffacer := effacementsAFaire(mac, playlist.UUIDs(reel), playlist.UUIDs(publie))
+	noterEffacements(mac, aEffacer)
 	st, err := c.AdopterPlaylist()
 	if err != nil {
 		return errIHM("err_validation_playlist")
@@ -1259,13 +1296,16 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// boite ne reference jamais un fichier efface. Voir menageboite.go.
 	a.emitProgres("prog_liberation", 100)
 	c.SetTimeout(10 * time.Second)
-	retires := retirerMedias(c, mac, fichiersARetirer(playlist.UUIDs(reel), playlist.UUIDs(publie)))
+	retires := retirerMedias(c, mac, aEffacer)
+	noterEffacements(mac, slices.DeleteFunc(aEffacer, func(nom string) bool { return retires[nom] }))
 	a.noterStockage(c, mac) // apres le menage, avant EndSync (la boite quitte l'AP)
 	_ = c.EndSync()
 
 	// Succes : l'arbre local reflete la boite ; on solde les editions.
 	if d, e := json.MarshalIndent(publie, "", "  "); e == nil {
-		_ = store.Save(ficArbre(mac), d)
+		if e := store.Save(ficArbre(mac), d); e != nil {
+			log.Printf("publication %s : arbre local non enregistre (%v)", mac, e)
+		}
 	}
 
 	// Mettre a jour l'inventaire des tailles pour refleter la boite apres push,
@@ -1287,8 +1327,8 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// lecture en debut de publication (modification faite pendant la synchro) :
 	// le supprimer la perdrait sans un mot. Conserve, il repartira a la
 	// prochaine publication (les medias deja envoyes sont reconnus par op31).
-	if actuel, _ := store.Load(ficTravail(mac)); bytes.Equal(actuel, travailJSON) {
-		_ = store.Remove(ficTravail(mac))
+	if actuel, e := lireTravail(mac); e == nil && bytes.Equal(actuel, travailJSON) {
+		_ = supprimerTravail(mac)
 	} else {
 		log.Printf("publication %s : travail modifie pendant la synchronisation, conserve pour la prochaine", mac)
 	}
@@ -1465,18 +1505,40 @@ func dirBackups(mac string) string { return dirTravailBoite(mac) + "/backups" }
 // ArbreTravail renvoie l'arbre de travail persiste (JSON brut, avec les
 // drapeaux d'edition du front prefixes par _), ou "" si aucun. On ne le decode
 // pas cote Go pour ne pas perdre ces champs specifiques a l'IHM.
-func (a *App) ArbreTravail(mac string) string {
-	data, err := store.Load(ficTravail(mac))
-	if err != nil {
-		return ""
+// Illisible (fichier abime, sans copie valide) : erreur, pour que l'IHM ne
+// reparte pas de l'arbre de la boite en ecrasant les modifications en attente.
+func (a *App) ArbreTravail(mac string) (string, error) {
+	data, err := lireTravail(mac)
+	return string(data), err
+}
+
+func ficTravailSecours(mac string) string { return dirTravailBoite(mac) + "/travail-secours.json" }
+
+// lireTravail : arbre de travail (nil = aucune edition), depuis sa copie de
+// secours s'il est abime.
+func lireTravail(mac string) ([]byte, error) {
+	if !store.Has(ficTravail(mac)) {
+		return nil, nil // solde : une copie restante serait perimee
 	}
-	return string(data)
+	data, err := chargerJSON(ficTravail(mac), ficTravailSecours(mac))
+	if err != nil {
+		return nil, errDetail("err_travail_illisible", err)
+	}
+	return data, nil
+}
+
+// supprimerTravail solde les editions (fichier, puis copie de secours).
+func supprimerTravail(mac string) error {
+	return errors.Join(store.Remove(ficTravail(mac)), store.Remove(ficTravailSecours(mac)))
 }
 
 // EnregistrerArbreTravail persiste l'arbre de travail d'une boite (JSON brut
 // fourni par l'IHM). Appele a chaque edition pour ne rien perdre.
 func (a *App) EnregistrerArbreTravail(mac, arbreJSON string) error {
-	return store.Save(ficTravail(mac), []byte(arbreJSON))
+	if !json.Valid([]byte(arbreJSON)) {
+		return errIHM("err_travail_invalide")
+	}
+	return sauverAvecSecours(ficTravail(mac), ficTravailSecours(mac), []byte(arbreJSON))
 }
 
 // Les illustrations d'arbre sont mises en cache d'affichage par boite sous
@@ -1687,6 +1749,12 @@ func (a *App) lireBoite(c *device.Client) bool {
 	}
 
 	a.emit(evtConnectee)
+	// Liste des boites illisible : le dire tout de suite, pas apres une lecture
+	// (ou une sauvegarde) de plusieurs minutes qui ne pourrait pas etre inscrite.
+	if _, err := chargerJSON(ficRegistre, ficRegistreSecours); err != nil {
+		a.emit(evtErreur, errDetail("err_assoc_enregistrement", err).Error())
+		return false
+	}
 	if errFirmware != nil {
 		log.Printf("association %s refusee : %v", pret.MAC, errFirmware)
 		a.emit(evtErreur, errFirmware.Error())
@@ -1787,12 +1855,15 @@ func (a *App) lireBoite(c *device.Client) bool {
 		a.emit(evtErreur, errDetail("err_assoc_enregistrement", err).Error())
 		return false
 	}
-	a.majMeta(BoiteMeta{
+	if err := a.majMeta(BoiteMeta{
 		MAC: cle, SSID: pret.SSID, Firmware: pret.Firmware,
 		StockageTotal: pret.StockageTotal, StockageLibre: pret.StockageLibre,
 		WifiMaison: wifiMaison,
-	})
-	store.Remove(ficTravail(cle)) // relecture = etat frais : on repart des editions a zero
+	}); err != nil {
+		a.emit(evtErreur, errDetail("err_assoc_enregistrement", err).Error())
+		return false
+	}
+	_ = supprimerTravail(cle) // relecture = etat frais : on repart des editions a zero
 	// Dernieres ecoutes : relevees des l'association (l'accueil les montre tout
 	// de suite). Apres persister : les titres viennent de l'arbre en cache.
 	// Echec non bloquant (le releve se refera a la prochaine connexion).

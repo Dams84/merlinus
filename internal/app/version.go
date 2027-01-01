@@ -23,7 +23,7 @@ import (
 
 const (
 	versionDev  = "dev"
-	depotGitHub = "louis49/merlinus"
+	depotGitHub = "Dams84/merlinus" // ce fork : sa version, pas celle du projet d'origine
 	urlDerniere = "https://api.github.com/repos/" + depotGitHub + "/releases/latest"
 	urlReleases = "https://github.com/" + depotGitHub + "/releases/tag/"
 )

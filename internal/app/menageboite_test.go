@@ -27,7 +27,7 @@ func TestFichiersARetirer(t *testing.T) {
 	}
 }
 
-func TestAACAVerifier(t *testing.T) {
+func TestMediasAVerifier(t *testing.T) {
 	boiteVierge(t, "02:00:00:00:5c:05") // store isole
 	const (
 		hAAC   = "a0000000-0000-4000-8000-0000000000a1"
@@ -50,7 +50,7 @@ func TestAACAVerifier(t *testing.T) {
 		{UUID: pCat, Title: "Cat", Children: []*playlist.Node{{UUID: hAAC, Title: "A"}, {UUID: hMP3, Title: "M"}, {UUID: hNeuf, Title: "N"}}},
 		{UUID: radio, Title: "Radio", Webradio: 1, Children: []*playlist.Node{{UUID: statio, Title: "S"}}},
 	}
-	if got := aacAVerifier(arbre, []string{hNeuf}); !reflect.DeepEqual(got, []string{hAAC}) {
-		t.Errorf("aacAVerifier = %v, attendu [%s]", got, hAAC)
+	if got := mediasAVerifier(arbre, []string{hNeuf}); !reflect.DeepEqual(got, []string{hAAC + ".aac", hMP3 + ".mp3"}) {
+		t.Errorf("mediasAVerifier = %v", got)
 	}
 }
