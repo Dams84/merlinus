@@ -1168,10 +1168,22 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 	// Reparation (BUGS.md B2) : les medias de l'arbre effaces par un clean_sd
 	// anterieur sont renvoyes depuis la bibliotheque : .aac references, mais aussi
 	// .mp3 et .jpg quand l'app officielle a publie entre-temps un arbre sans cette
-	// histoire. Sans cela elle reviendrait dans la playlist, muette. Presence seule (op31 sans sha : rapide).
-	// Non bloquant : sans reponse fiable, on publie sans reparer.
+	// histoire. Sans cela elle reviendrait dans la playlist, muette. Presence seule (op31 sans sha).
+	// Non bloquant : sans reponse fiable, on publie sans reparer. Limite
+	// dans le temps, et davantage si rien n'a du changer (mediasconfirmes.go).
 	aReparer := map[string]bool{}
-	for _, nom := range mediasAVerifier(publie, nouveaux) {
+	aVerifier, dureeMax := mediasAVerifier(publie, nouveaux), dureeMaxVerification
+	if mediasConfirmes(mac, bin) {
+		dureeMax = dureeMaxConfirmes
+	}
+	tousVerifies, debutVerif := true, time.Now()
+	for i, nom := range aVerifier {
+		if len(fus.retablies) == 0 && time.Since(debutVerif) >= dureeMax {
+			log.Printf("publication %s : verification des medias arretee a %d/%d (limite de temps)", mac, i, len(aVerifier))
+			tousVerifies = false
+			break
+		}
+		a.emitProgres("prog_verif_medias", float64(i)/float64(len(aVerifier))*100)
 		if err := a.siArret(mac); err != nil {
 			return err
 		}
@@ -1180,7 +1192,8 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		}
 		present, _, err := c.IsFileExist(nom, nil)
 		if err != nil {
-			log.Printf("publication %s : verification des medias interrompue (%v)", mac, err)
+			log.Printf("publication %s : verification des medias interrompue a %d/%d (%v)", mac, i, len(aVerifier), err)
+			tousVerifies = false
 			if len(fus.retablies) > 0 {
 				return errIHM("err_envoi_echoue") // elles reviendraient muettes
 			}
@@ -1201,6 +1214,9 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		}
 		envois = append(envois, envoi{nom: nom, source: source, taille: ta, histoire: !strings.HasSuffix(nom, ".jpg")})
 		aReparer[nom] = true
+	}
+	if len(aVerifier) > 0 {
+		log.Printf("publication %s : %d media(s) a verifier, %s", mac, len(aVerifier), time.Since(debutVerif).Round(100*time.Millisecond))
 	}
 	if len(aReparer) > 0 {
 		log.Printf("publication %s : %d media(s) absent(s) de la boite, renvoye(s)", mac, len(aReparer))
@@ -1461,6 +1477,9 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 	}
 	log.Printf("publication %s : arbre adopte par la boite", mac)
 	reussie = true
+	if tousVerifies {
+		noterMediasConfirmes(mac, clairPl)
+	}
 	// Comme l'app officielle (uploadPlaylist) : une seule variante de playlist sur
 	// la carte. Un pl.bin perime n'a plus d'effet (pl_enc.bin est lu en priorite,
 	// par le firmware comme par choisirPlaylist) : simple menage, non bloquant.

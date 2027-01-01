@@ -317,6 +317,7 @@ func TestIsFileExist(t *testing.T) {
 		{"present sha identique", enregistrementOp31(nom, 1234, shaFichier[:]), shaFichier[:], true, true, false},
 		{"present sha different", enregistrementOp31(nom, 1234, shaFichier[:]), autreSha[:], true, false, false},
 		{"present sans sha demande", enregistrementOp31(nom, 1234, shaFichier[:]), nil, true, false, false},
+		{"present, reponse sans sha", enregistrementOp31(nom, 1234, nil), nil, true, false, false},
 		{"reponse vide", nil, shaFichier[:], false, false, true},
 		{"statut inconnu", []byte{5}, shaFichier[:], false, false, true},
 		// B15 : "present" avec enregistrement absent ou tronque = erreur.
@@ -336,7 +337,11 @@ func TestIsFileExist(t *testing.T) {
 				if op != protocol.OpIsFileExist {
 					t.Errorf("opcode = %d, attendu %d", op, protocol.OpIsFileExist)
 				}
-				if want := append([]byte{1}, nom...); !bytes.Equal(payload, want) {
+				drapeau := byte(1)
+				if tc.sha == nil {
+					drapeau = 0 // presence seule : la boite ne relit pas le fichier
+				}
+				if want := append([]byte{drapeau}, nom...); !bytes.Equal(payload, want) {
 					t.Errorf("payload = %x, attendu %x", payload, want)
 				}
 				repondre(t, conn, protocol.OpIsFileExist, tc.reponse)

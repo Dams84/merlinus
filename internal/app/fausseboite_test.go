@@ -45,6 +45,7 @@ type fausseBoite struct {
 	surGet       func(nom string)      // appele a chaque GetFile (effets de bord pendant la sequence)
 	surUpload    func(nom string)      // appele a chaque fichier recu
 	ecoutes      []byte                // historique (get_listening.cmd) ; nil = vide (reponse "02")
+	op31, relus  int                   // op31 recus, dont ceux qui font relire le fichier
 	pings        int                   // op2 recus
 	sansMAC      bool                  // op30 repond trop court
 	firmware     []byte                // reponse de op5 (defaut : 2.1.23)
@@ -218,6 +219,10 @@ func (b *fausseBoite) servir(conn net.Conn) bool {
 		return b.repondre(conn, op, r)
 	case protocol.OpIsFileExist:
 		nom := string(p[1:])
+		b.op31++
+		if p[0] == 1 {
+			b.relus++
+		}
 		if b.coupeSha != nil && b.coupeSha(nom) {
 			return false
 		}

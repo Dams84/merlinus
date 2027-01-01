@@ -29,8 +29,14 @@ const MaxNomFichier = 93
 
 // IsFileExist (op 31) interroge la presence d'un fichier a la racine. Renvoie
 // (present, sha_identique). Sert a eviter de re-televerser un fichier deja bon.
+// sha nil : presence seule, comme l'app officielle (drapeau 0). Avec le drapeau
+// 1, la boite relit tout le fichier (environ 1,4 Mo/s) avant de repondre.
 func (c *Client) IsFileExist(name string, sha []byte) (present, matching bool, err error) {
-	payload := append([]byte{1}, []byte(name)...) // withSha=1 : demande le sha en retour
+	drapeau, tailleSha := byte(1), 32
+	if sha == nil {
+		drapeau, tailleSha = 0, 0 // reponse sans sha, ou sha non rempli
+	}
+	payload := append([]byte{drapeau}, name...)
 	resp, err := c.command(protocol.OpIsFileExist, payload)
 	if err != nil {
 		return false, false, err
@@ -45,7 +51,7 @@ func (c *Client) IsFileExist(name string, sha []byte) (present, matching bool, e
 		// enregistrement : [nameLen:1][name][size:4 LE][sha256:32]. La vraie boite
 		// le renvoie complet (sonde du 2026-10-14) : tronque = reponse corrompue.
 		rec := resp[1:]
-		if len(rec) < 1 || len(rec) < 1+int(rec[0])+4+32 {
+		if len(rec) < 1 || len(rec) < 1+int(rec[0])+4+tailleSha {
 			return false, false, fmt.Errorf("op 31 : enregistrement tronque pour %q (%d octets)", name, len(rec))
 		}
 		off := 1 + int(rec[0])
@@ -54,8 +60,7 @@ func (c *Client) IsFileExist(name string, sha []byte) (present, matching bool, e
 		if nom := string(rec[1:off]); nom != name {
 			log.Printf("op 31 : nom renvoye %q different du nom demande %q", nom, name)
 		}
-		fileSha := rec[off+4 : off+4+32]
-		return true, sha != nil && bytes.Equal(fileSha, sha), nil
+		return true, sha != nil && bytes.Equal(rec[off+4:off+4+tailleSha], sha), nil
 	default:
 		return false, false, fmt.Errorf("op 31 : statut %d", resp[0])
 	}
