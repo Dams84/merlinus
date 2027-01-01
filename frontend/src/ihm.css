@@ -628,20 +628,110 @@
 .catpop-vide{color:var(--muted);font-size:13px;padding:10px}
 
 /* ---- Mes histoires : outils sur la carte (illustrer / supprimer) ---- */
-/* "Mes histoires" : grille de cartes .ep-card (gabarit des episodes du catalogue). */
-.perso-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:20px;align-items:start;margin-top:26px}
-.perso-grille > .dropzone{min-height:280px;align-self:stretch} /* aussi haute que les cartes de sa rangee */
+/* "Mes histoires" : dossiers a gauche, cartes ou liste a droite. */
+.perso-page{--wails-drop-target:drop;display:flex;align-items:flex-start;gap:24px;min-height:calc(100vh - var(--haut,76px) - 80px)}
+.perso-depot{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:64px;margin:4px 0 14px;padding:10px 16px;border:2px dashed var(--accent);border-radius:18px;
+  background:var(--accent-soft);color:var(--accent);font-family:"Quicksand";font-weight:700;font-size:14.5px;cursor:pointer}
+.perso-depot:hover{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.perso-depot:disabled{opacity:.55;cursor:default}
+.perso-depot .ic{width:20px;height:20px;flex:none}
+/* Pendant le survol d'un fichier : voile sur toute la vue. Sans pointer-events,
+   la vue dessous reste la zone de depot. */
+.perso-voile{display:none;position:fixed;inset:var(--haut,76px) 0 0;z-index:40;place-items:center;pointer-events:none;
+  background:color-mix(in srgb,var(--bg) 82%,transparent)}
+.perso-page.drop-actif .perso-voile{display:grid}
+.perso-voile span{padding:38px 56px;border:3px dashed var(--accent);border-radius:28px;background:var(--card);color:var(--accent);box-shadow:var(--shadow-lg);
+  font-family:"Quicksand";font-weight:700;font-size:22px;text-align:center;max-width:80vw;overflow-wrap:anywhere}
+.perso-dossiers{position:sticky;top:calc(var(--haut,76px) + 16px);flex:0 0 232px;box-sizing:border-box;max-height:calc(100vh - var(--haut,76px) - 32px);overflow-y:auto;
+  display:flex;flex-direction:column;gap:3px;padding:12px;background:var(--panel);border:1px solid var(--border);border-radius:20px}
+.perso-dossiers p{margin:10px 8px 2px;font-size:12.5px;color:var(--muted)}
+.dos{display:flex;align-items:center;gap:10px;flex:none;min-height:42px;padding:6px 12px;border:0;border-radius:12px;background:transparent;color:var(--text);
+  text-align:left;font-family:"Quicksand";font-weight:700;font-size:14.5px;cursor:pointer}
+.dos.sous{margin-left:20px}
+.dos:hover{background:var(--accent-soft)}
+.dos[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.dos .ic{width:18px;height:18px;flex:none}
+.dos-nom{flex:1;min-width:0;overflow-wrap:anywhere}
+.dos-nb{font-size:13px;font-variant-numeric:tabular-nums}
+.dos.neuf{margin-top:6px;border:1px dashed var(--accent);color:var(--accent);font-size:14px}
+.dos-form{margin-top:8px;display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:700}
+.dos-form input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:9px 12px;border:1px solid var(--accent);border-radius:12px;background:var(--card);color:var(--text);font:inherit;font-size:14.5px;font-weight:600}
+.dos-form div{display:flex;gap:8px}
+.dos-form button{flex:1;padding:9px 6px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--text);font-family:"Quicksand";font-weight:700;font-size:13.5px;cursor:pointer}
+.dos-form .ok{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.perso-corps{flex:1;min-width:0}
+.perso-barre{position:sticky;top:var(--haut,76px);z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:-16px -6px 0;padding:16px 6px 12px;background:var(--bg)}
+.perso-barre .search{min-width:190px}
+.perso-barre .search .mag{width:17px;height:17px}
+.perso-barre .seg button{padding:8px 14px;gap:7px}
+.perso-barre .seg .ic,.perso-tri .ic{width:16px;height:16px}
+.perso-tri{display:inline-flex;align-items:center;gap:6px;padding-left:14px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--muted);box-shadow:var(--shadow)}
+.perso-tri select{padding:12px 10px 12px 2px;border:0;border-radius:14px;background:var(--card);color:var(--text);font-family:"Nunito";font-weight:700;font-size:14px}
+.perso-import{display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:0;border-radius:14px;background:var(--accent);color:var(--on-accent);font-family:"Quicksand";font-weight:700;font-size:14.5px;cursor:pointer}
+.perso-import .ic{width:17px;height:17px}
+.perso-import:disabled{opacity:.55;cursor:default}
+.perso-tete{display:flex;align-items:center;gap:12px;margin-top:6px}
+.perso-tete h1{margin:0;font-size:24px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.perso-nb{font-size:14px;color:var(--muted);white-space:nowrap}
+.perso-filtres{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
+.puce{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--text);font-family:"Quicksand";font-weight:700;font-size:13.5px;cursor:pointer}
+.puce span{font-weight:600;font-variant-numeric:tabular-nums}
+.puce[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.perso-corps .dropzone{width:100%;min-height:280px;margin-top:10px}
+.perso-case{display:grid;place-items:center;width:34px;height:34px;cursor:pointer}
+.perso-case input{width:18px;height:18px;margin:0;accent-color:var(--accent);cursor:pointer}
+/* Cartes */
+.perso-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:14px;align-items:start}
 .ep-card.perso .ep-vis .net{object-fit:cover}
-.ep-card.perso .ep-txt{cursor:default}
-.ep-meta{font-size:13px;color:var(--muted);font-weight:600}
-/* Outils perso en haut a GAUCHE (le favori occupe le coin droit), au survol. */
-.perso-tools{position:absolute;top:10px;left:10px;z-index:2;display:flex;gap:6px;opacity:0;transition:opacity .15s}
-.ep-card.perso:hover .perso-tools,.ep-card.perso:focus-within .perso-tools{opacity:1}
-.perso-tool{width:30px;height:30px;border-radius:8px;border:0;background:rgba(10,8,24,.62);color:#fff;cursor:pointer;display:grid;place-items:center;padding:0}
-.perso-tool:hover{background:var(--accent)}
-.perso-tool svg{width:16px;height:16px}
-/* Zone de depot de fichiers (drop natif Wails) */
-.dropzone{--wails-drop-target:drop}
+.ep-card.perso .perso-case{position:absolute;left:8px;top:8px;border-radius:10px;background:color-mix(in srgb,var(--card) 92%,transparent)}
+.ep-card.perso .ep-play{left:8px;bottom:8px;width:38px;height:38px;border:0}
+.ep-card.perso .ep-duree{right:8px;bottom:8px}
+.ep-card.perso .ep-fav{right:8px;top:8px;width:30px;height:30px;font-size:15px}
+.ep-card.perso .ep-txt{cursor:default;padding:10px 12px 0}
+.ep-card.perso .ep-txt b{font-size:14.5px}
+.ep-card.perso .ep-prog{padding:8px 12px 0}
+.ep-card.perso .ep-pied{margin-top:6px;padding:8px 6px 8px 12px;gap:2px;border-top:0}
+.ep-card.choisie,.ep-card.choisie.joue{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+/* Liste */
+.perso-table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow)}
+.perso-table th{padding:10px;text-align:left;font-size:13px;color:var(--muted);border-bottom:1px solid var(--border)}
+.perso-table td{padding:6px 10px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);font-size:14px}
+.perso-table tbody tr:last-child td{border-bottom:0}
+.perso-table th:nth-child(1){width:38px} .perso-table th:nth-child(3){width:58px} .perso-table th:nth-child(4){width:112px}
+.perso-table th:nth-child(5){width:104px} .perso-table th:nth-child(6){width:184px}
+.perso-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.perso-table .att{color:var(--muted)}
+.perso-nom{display:flex;align-items:center;gap:10px;min-width:0}
+.perso-nom .ep-play{position:static;flex:none;width:34px;height:34px;border:0;box-shadow:none}
+.perso-nom .ep-vis{flex:none;width:40px;height:40px;border-radius:10px}
+.perso-nom .ep-vis .net{object-fit:cover}
+.perso-nom .ep-vis .ph{font-size:18px}
+.perso-nom .ep-fav{position:static;flex:none;width:auto;height:auto;background:none;box-shadow:none}
+.perso-nom .ep-txt{flex:1;min-width:0;padding:0;cursor:default;gap:4px}
+.perso-nom .ep-txt b{display:block;min-height:0;font-size:15px;white-space:nowrap;text-overflow:ellipsis}
+.perso-nom .ep-prog{padding:0}
+.perso-ligne .ep-pied{margin:0;padding:0;border:0;min-height:0}
+.perso-ligne.choisie td{background:var(--accent-soft)}
+@media (max-width:1180px){.perso-table :is(th,td):nth-child(4){display:none}}
+@media (max-width:1040px){.perso-table :is(th,td):nth-child(5){display:none}}
+:is([data-act="menu"],#persoDosMenu):hover{color:var(--accent);background:var(--accent-soft)}
+/* Actions sur la selection */
+.perso-sel{position:sticky;bottom:16px;z-index:6;margin-top:18px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 12px;
+  border-radius:18px;background:#4A4470;color:#fff;box-shadow:var(--shadow-lg)}
+.ihm-root.avec-maj .perso-sel{bottom:84px}
+.perso-sel b{margin-right:auto;font-family:"Quicksand"}
+.perso-sel button{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 12px;border:0;border-radius:999px;background:#625C8C;color:#fff;font-family:"Quicksand";font-weight:700;font-size:13.5px;cursor:pointer}
+.perso-sel button:hover:not(:disabled){background:#7A73A8}
+.perso-sel button:disabled{opacity:.45;cursor:default}
+.perso-sel .ic{width:16px;height:16px}
+.perso-sel .rond{order:-1;width:38px;padding:0;justify-content:center;background:transparent}
+.sync-lock .perso-sel :is([data-lot="ajouter"],[data-lot="retirer"]){opacity:.45;cursor:not-allowed}
+.menu{width:max-content;min-width:200px;max-width:300px}
+.menu .catpop-item{min-height:40px}
+.menu .catpop-item:disabled{opacity:.45;cursor:default}
+.menu .catpop-item .ic{width:16px;height:16px;flex:none}
+.menu .retrait{padding-left:30px}
+.menu .danger{color:var(--danger)}
 .perso-rename{width:100%;box-sizing:border-box;font:inherit;font-weight:700;color:var(--text);background:var(--surface-2);border:1px solid var(--accent);border-radius:8px;padding:4px 8px;outline:none}
 /* Retour visuel du survol d'un fichier sur la zone de depot */
 .dropzone{transition:border-color .15s,background .15s,color .15s,box-shadow .15s}
@@ -690,3 +780,7 @@
   .tabs{gap:2px}
   .ctl-c .txt{width:128px}
 }
+/* Histoire qui vient d'etre importee. */
+.neuve{animation:neuve 2.4s ease-out}
+@media (prefers-reduced-motion:reduce){.neuve{animation-timing-function:step-end}}
+@keyframes neuve{0%,50%{outline:3px solid var(--accent);outline-offset:2px}100%{outline:3px solid transparent;outline-offset:2px}}

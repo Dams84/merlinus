@@ -48,7 +48,7 @@ func TestImporterFichiersContinueApresEchec(t *testing.T) {
 	}
 	f.Close()
 	a := &App{}
-	r, err := a.ImporterFichiersDeposes([]string{mp3Test(t, "a.mp3", 1), gros, filepath.Join(t.TempDir(), "photo.png"), mp3Test(t, "b.mp3", 2)})
+	r, err := a.ImporterFichiersDeposes([]string{mp3Test(t, "a.mp3", 1), gros, filepath.Join(t.TempDir(), "photo.png"), mp3Test(t, "b.mp3", 2)}, "")
 	if err != nil || r.Importes != 2 || len(r.Echecs) != 2 {
 		t.Fatalf("resultat %+v, err %v", r, err)
 	}
@@ -65,7 +65,7 @@ func TestImporterFichiersContinueApresEchec(t *testing.T) {
 func TestPersoIllisibleNePerdRien(t *testing.T) {
 	viderPerso(t)
 	a := &App{}
-	if r, err := a.importerFichiers([]string{mp3Test(t, "a.mp3", 1), mp3Test(t, "b.mp3", 2)}); err != nil || r.Importes != 2 {
+	if r, err := a.importerFichiers([]string{mp3Test(t, "a.mp3", 1), mp3Test(t, "b.mp3", 2)}, ""); err != nil || r.Importes != 2 {
 		t.Fatalf("preparation : %+v %v", r, err)
 	}
 	if err := store.Save(ficPerso, make([]byte, 300)); err != nil {
@@ -82,7 +82,7 @@ func TestPersoIllisibleNePerdRien(t *testing.T) {
 	if err := store.Save(ficPersoSecours, []byte("{")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.importerFichiers([]string{mp3Test(t, "c.mp3", 3)}); err == nil {
+	if _, err := a.importerFichiers([]string{mp3Test(t, "c.mp3", 3)}, ""); err == nil {
 		t.Error("import accepte sur un registre illisible")
 	}
 	a.menageDemarrage()
