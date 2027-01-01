@@ -174,10 +174,12 @@ function shell() {
             </div>
             <div class="sync-msg err" id="persoMsg" role="alert" hidden></div>
             <div class="sync-msg" id="persoProg" role="status" hidden></div>
+            <button class="perso-depot" id="persoDepot" type="button" hidden>${icone('upload')}<span>${t('ihm_perso_depot')}</span></button>
             <div class="perso-tete"><h1 id="persoTitre"></h1><span class="perso-nb" id="persoNb" aria-live="polite"></span>
               <button class="ep-del" id="persoDosMenu" type="button" aria-label="${t('ihm_dossier_actions')}" title="${t('ihm_dossier_actions')}" hidden>${icone('ellipsis-vertical')}</button></div>
             <div class="perso-filtres" id="persoFiltres" role="group" aria-label="${t('ihm_perso_filtrer')}"></div>
             <div id="persoWrap"></div>
+            <div class="perso-voile" aria-hidden="true"><span id="persoVoile"></span></div>
             <div class="perso-sel" id="persoSel" role="region" aria-label="${t('ihm_perso_sel_region')}" hidden></div>
           </div>
         </div>
@@ -1786,7 +1788,8 @@ export async function monterIHM(app) {
     q('#persoVue').querySelectorAll('[data-vue]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.vue === persoVue.mode));
     q('#persoFiltres').innerHTML = Object.keys(FILTRES).map((f) => '<button type="button" class="puce" data-filtre="' + f + '" aria-pressed="' + (f === persoVue.filtre) + '">'
       + t('ihm_perso_filtre_' + f) + '<span>' + nombres[f] + '</span></button>').join('');
-    q('#persoFiltres').hidden = !persoListe.length;
+    q('#persoFiltres').hidden = q('#persoDepot').hidden = !persoListe.length; // bibliotheque vide : grande zone d'import a la place
+    q('#persoVoile').textContent = courant ? t('ihm_perso_deposer_dans', { nom: nomDossier(persoVue.dossier) }) : t('ihm_perso_deposer');
     majImport();
 
     if (!visibles.length) {
@@ -1822,7 +1825,7 @@ export async function monterIHM(app) {
       persoVue.filtre = b.dataset.filtre; renderPerso();
       q('#persoFiltres [data-filtre="' + persoVue.filtre + '"]').focus();
     });
-    q('#importBtn').addEventListener('click', () => importerPerso());
+    for (const id of ['#importBtn', '#persoDepot']) q(id).addEventListener('click', () => importerPerso());
 
     const col = q('#persoDossiers');
     col.addEventListener('click', (e) => {
@@ -1961,7 +1964,7 @@ export async function monterIHM(app) {
   }
   // Avancement de l'import : bouton grise et ligne d'etat, mis a jour en place.
   function majImport() {
-    q('#importBtn').disabled = persoBusy;
+    q('#importBtn').disabled = q('#persoDepot').disabled = persoBusy;
     const p = q('#persoProg'); p.hidden = !persoBusy;
     p.textContent = persoBusy ? persoProgres || t('ihm_perso_import_attente') : '';
   }
@@ -2081,7 +2084,7 @@ export async function monterIHM(app) {
   // enter/leave pour ignorer le bouillonnement sur les enfants.
   function brancherFeedbackDrop(zone) {
     let n = 0;
-    zone.addEventListener('dragenter', (e) => { e.preventDefault(); n++; zone.classList.add('drop-actif'); });
+    zone.addEventListener('dragenter', (e) => { if (!e.dataTransfer || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); n++; zone.classList.add('drop-actif'); });
     zone.addEventListener('dragover', (e) => { e.preventDefault(); });
     zone.addEventListener('dragleave', () => { n = Math.max(0, n - 1); if (!n) zone.classList.remove('drop-actif'); });
     zone.addEventListener('drop', (e) => { e.preventDefault(); n = 0; zone.classList.remove('drop-actif'); });
