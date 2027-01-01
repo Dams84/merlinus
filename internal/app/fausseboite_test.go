@@ -182,6 +182,8 @@ func (b *fausseBoite) servir(conn net.Conn) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	switch op {
+	case protocol.OpBattery:
+		return b.repondre(conn, op, []byte{80, 0})
 	case protocol.OpPing, protocol.OpEndSync:
 		return b.repondre(conn, op, nil)
 	case protocol.OpSizeAvailable:

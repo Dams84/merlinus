@@ -25,6 +25,17 @@ var (
 // maxCoupures : coupures de suite sur un meme fichier avant d'abandonner.
 const maxCoupures = 5
 
+// noterBatterie journalise l'etat de la batterie : une boite qui coupe a
+// intervalles reguliers peut se mettre en veille, ou manquer d'energie.
+func noterBatterie(c *device.Client, mac string) {
+	b, err := c.Battery()
+	if err != nil {
+		log.Printf("publication %s : batterie illisible (%v)", mac, err)
+		return
+	}
+	log.Printf("publication %s : batterie a %d %%, en charge : %t", mac, b.Niveau, b.EnCharge)
+}
+
 // attendreRetour attend que la boite mac reponde a nouveau, apres une coupure.
 // connues : playlists (en clair) que la boite peut legitimement porter a ce
 // stade. Une autre signifie qu'une autre application l'a modifiee pendant
@@ -51,6 +62,7 @@ func (a *App) attendreRetour(c *device.Client, mac string, arretPossible bool, c
 				for _, connue := range connues {
 					if bytes.Equal(clair, connue) {
 						log.Printf("publication %s : boite de retour apres %s (%d essai(s)), reprise", mac, time.Since(debut).Round(time.Second), essais)
+						noterBatterie(c, mac)
 						return nil
 					}
 				}

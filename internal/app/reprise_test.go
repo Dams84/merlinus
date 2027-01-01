@@ -146,3 +146,37 @@ func TestRetourInattendu(t *testing.T) {
 		})
 	}
 }
+
+// Merlinus relance apres une coupure : ce qui manque part avant la verification
+// de ce qui est deja arrive, pour que chaque lancement avance.
+func TestRelanceEnvoieDAbordCeQuiManque(t *testing.T) {
+	attentesCourtes(t, 20*time.Millisecond)
+	mac := boiteVierge(t, "02:00:00:00:60:04")
+	b, ajouts := preparerGrosEnvoi(t, mac, 20)
+	b.coupePendant = func(nom string) bool { b.absente = nom == ajouts[10]+".mp3"; return b.absente }
+	if err := NewApp().publierEditions(b.connecterDurable(), mac); cleErreur(err) != "err_envoi_echoue" {
+		t.Fatalf("err = %v", err)
+	}
+	b.mu.Lock()
+	b.coupePendant, b.absente = nil, false
+	recus, verifiesAvant := len(b.fichiers), 0
+	b.coupeSha = func(nom string) bool { // ne coupe pas : observe l'ordre
+		if _, la := b.fichiers[nom]; la && strings.HasPrefix(nom, "b0") && len(b.fichiers) < recus+20 {
+			verifiesAvant++
+		}
+		return false
+	}
+	b.mu.Unlock()
+	if err := NewApp().publierEditions(b.connecterDurable(), mac); err != nil {
+		t.Fatal(err)
+	}
+	if verifiesAvant != 0 {
+		t.Errorf("%d fichiers deja recus verifies avant la fin des envois", verifiesAvant)
+	}
+	if n := len(b.operations("upload b0000000")); n != 40 {
+		t.Errorf("%d envois, attendu 40", n)
+	}
+	if f := playlist.Feuilles(b.arbreAdopte()); !f[ajouts[0]] || !f[ajouts[19]] {
+		t.Error("liste incomplete")
+	}
+}
