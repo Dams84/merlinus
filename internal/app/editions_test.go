@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/louis49/merlinus/internal/store"
@@ -43,6 +44,35 @@ func TestEditionsEnAttente(t *testing.T) {
 		}
 		if got := a.EditionsEnAttente(mac); got != c.attendu {
 			t.Errorf("%s : %v, attendu %v", c.nom, got, c.attendu)
+		}
+	}
+}
+
+// Une image ou un titre change sur un contenu deja sur la boite est a
+// synchroniser, et l'IHM doit pouvoir le montrer ; un ajout ou un retrait garde
+// son propre etat.
+func TestEtatsBoiteModifies(t *testing.T) {
+	mac := boiteVierge(t, "02:00:00:00:5f:02")
+	reel, _ := json.Marshal(arbreReel())
+	if err := store.Save(ficArbre(mac), reel); err != nil {
+		t.Fatal(err)
+	}
+	const img = `"_img":"data:image/jpeg;base64,AA=="`
+	cas := []struct {
+		nom, travail string
+		attendu      []string
+	}{
+		{"rien", `[{"uuid":"` + pCat + `","title":"Cat","_titre":"Cat","child":[{"uuid":"` + pH1 + `","title":"H1"},{"uuid":"` + pH2 + `","title":"H2"}]}]`, []string{}},
+		{"image d'une histoire", `[{"uuid":"` + pCat + `","title":"Cat","child":[{"uuid":"` + pH1 + `","title":"H1",` + img + `},{"uuid":"` + pH2 + `","title":"H2"}]}]`, []string{pH1}},
+		{"image d'un dossier, titre d'une histoire", `[{"uuid":"` + pCat + `","title":"Cat",` + img + `,"child":[{"uuid":"` + pH1 + `","title":"H1"},{"uuid":"` + pH2 + `","title":"H2","_titre":"Deux"}]}]`, []string{pCat, pH2}},
+		{"ajout et retrait avec image", `[{"uuid":"` + pCat + `","title":"Cat","child":[{"uuid":"` + pH1 + `","title":"H1","_rem":true,` + img + `},{"uuid":"` + pH3 + `","title":"H3","_new":true,` + img + `}]}]`, []string{}},
+	}
+	for _, c := range cas {
+		if err := store.Save(ficTravail(mac), []byte(c.travail)); err != nil {
+			t.Fatal(err)
+		}
+		if got := NewApp().EtatsBoite(mac).Modifies; !slices.Equal(got, c.attendu) {
+			t.Errorf("%s : modifies = %v, attendu %v", c.nom, got, c.attendu)
 		}
 	}
 }

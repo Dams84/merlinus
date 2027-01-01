@@ -203,6 +203,7 @@ export namespace app {
 	    surBoite: string[];
 	    attenteAjout: string[];
 	    attenteSuppr: string[];
+	    modifies: string[];
 	    favoris: string[];
 	
 	    static createFrom(source: any = {}) {
@@ -214,6 +215,7 @@ export namespace app {
 	        this.surBoite = source["surBoite"];
 	        this.attenteAjout = source["attenteAjout"];
 	        this.attenteSuppr = source["attenteSuppr"];
+	        this.modifies = source["modifies"];
 	        this.favoris = source["favoris"];
 	    }
 	}

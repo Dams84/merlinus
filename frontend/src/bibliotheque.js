@@ -1,18 +1,19 @@
 // "Mes histoires" : recherche, filtres, tri et dossiers, sans affichage.
 // Une histoire est un HistoirePerso du Go ; etatDe(uuid) donne son etat sur la
-// boite active ('', 'ajout', 'boite', 'suppr').
+// boite active ('', 'ajout', 'boite', 'modif', 'suppr').
 
 export const TOUTES = '*';  // vue "toutes les histoires"
 export const A_RANGER = ''; // histoires sans dossier
 
 const normaliser = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
-// "a synchroniser" regroupe les deux changements en attente (ajout, retrait).
+// "a synchroniser" regroupe les changements en attente (ajout, retrait,
+// image ou titre modifie).
 export const FILTRES = {
   tout: () => true,
   hors: (e) => e === '',
-  attente: (e) => e === 'ajout' || e === 'suppr',
-  boite: (e) => e === 'boite',
+  attente: (e) => e === 'ajout' || e === 'suppr' || e === 'modif',
+  boite: (e) => e === 'boite' || e === 'modif',
 };
 
 const parTitre = (a, b) => String(a.titre).localeCompare(String(b.titre), undefined, { numeric: true, sensitivity: 'base' });

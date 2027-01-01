@@ -54,7 +54,7 @@ function construireBoite(m) {
   return {
     id: cle, mac: cle, ssid: m.ssid || '-', wifiMaison: m.wifi_maison || '', name: m.nom || t('ihm_boite_nom_defaut'), fw: m.firmware || '-',
     batt: null, connected: false,
-    onSpk: (m.rapport && m.rapport.histoires) || 0, add: 0, rem: 0,
+    onSpk: (m.rapport && m.rapport.histoires) || 0, add: 0, rem: 0, mod: 0,
     usedMo, totalMo, addMo: 0, remMo: 0, derniereSync: m.derniere_sync || 0, accueil: [],
     grad: GRADS[hashGrad(cle) % GRADS.length],
   };
@@ -201,6 +201,7 @@ function shell() {
               <div class="counter"><div class="v" id="cOn">0</div><div class="k">${t('ihm_boite_c_on')}</div></div>
               <div class="counter add"><div class="v" id="cAdd">0</div><div class="k">${t('ihm_boite_c_add')}</div></div>
               <div class="counter rem"><div class="v" id="cRem">0</div><div class="k">${t('ihm_boite_c_rem')}</div></div>
+              <div class="counter mod"><div class="v" id="cMod">0</div><div class="k">${t('ihm_boite_c_mod')}</div></div>
             </div>
             <button class="sync-btn" id="syncBtn">${t('ihm_boite_sync')}</button>
             <div class="sync-prog" id="syncProg" hidden>
@@ -484,7 +485,8 @@ export async function monterIHM(app) {
   function metrics(b) {
     return '<span class="m-h">' + plur(b.onSpk || 0, 'ihm_metric_hist_un', 'ihm_metric_hist_n') + '</span>'
       + '<span class="sep">·</span><span class="add">' + b.add + '</span>'
-      + '<span class="sep">·</span><span class="rem">' + b.rem + '</span>';
+      + '<span class="sep">·</span><span class="rem">' + b.rem + '</span>'
+      + (b.mod ? '<span class="sep">·</span><span class="mod" title="' + escAttr(plur(b.mod, 'ihm_home_mod_un', 'ihm_home_mod_n')) + '">' + b.mod + '</span>' : '');
   }
   function statutLibelle(b) {
     if (b.connected) return t('ihm_ctrl_connected');
@@ -675,11 +677,13 @@ export async function monterIHM(app) {
     const premiere = jamais && !acc.length;
     const tt = q('#accueilTitre');
     if (tt) tt.textContent = premiere ? t('ihm_home_bienvenue_titre')
-      : (nbHist > 0 ? t('ihm_accueil_titre', { name: b.name }) : t('ihm_accueil_titre_ajour', { name: b.name }));
+      : t(nbHist > 0 ? 'ihm_accueil_titre' : (b.mod ? 'ihm_accueil_titre_mod' : 'ihm_accueil_titre_ajour'), { name: b.name });
     if (premiere) {
       q('#homeSummary').innerHTML = t('ihm_home_bienvenue_sum', { name: esc(b.name) });
     } else if (nbHist > 0) {
       q('#homeSummary').innerHTML = plur(nbHist, 'ihm_home_intro_un', 'ihm_home_intro_n');
+    } else if (b.mod) {
+      q('#homeSummary').innerHTML = plur(b.mod, 'ihm_home_mod_un', 'ihm_home_mod_n');
     } else {
       q('#homeSummary').innerHTML = jamais ? t('ihm_home_ajour_j') : t('ihm_home_ajour', { d: formatDepuis(b.derniereSync) });
     }
@@ -747,6 +751,7 @@ export async function monterIHM(app) {
     q('#cOn').textContent = b.onSpk;
     q('#cAdd').textContent = b.add;
     q('#cRem').textContent = b.rem;
+    q('#cMod').textContent = b.mod;
     const hs = q('#hintSsid'); if (hs) hs.textContent = b.ssid;
     // Le contenu de #boxCats est géré par la vue arbre réelle (voir vueArbre).
   }
@@ -806,7 +811,7 @@ export async function monterIHM(app) {
   function majCompteursBoite() {
     const c = vueArbre.compteurs();
     const b = box();
-    b.onSpk = c.surBoite; b.add = c.aAjouter || 0; b.rem = c.aRetirer;
+    b.onSpk = c.surBoite; b.add = c.aAjouter || 0; b.rem = c.aRetirer; b.mod = c.aModifier;
     renderContext();
     renderBoxControl();
     majPanneauRadio();
@@ -956,12 +961,12 @@ export async function monterIHM(app) {
   }
 
   // ---- Ajout catalogue -> boite : etats, insertion dans l'arbre de travail ----
-  let etatsCat = { boite: new Set(), ajout: new Set(), suppr: new Set(), fav: new Set() };
+  let etatsCat = { boite: new Set(), ajout: new Set(), suppr: new Set(), modif: new Set(), fav: new Set() };
   async function chargerEtats() {
     try {
       const e = await EtatsBoite(box().mac);
-      etatsCat = { boite: new Set(e.surBoite || []), ajout: new Set(e.attenteAjout || []), suppr: new Set(e.attenteSuppr || []), fav: new Set(e.favoris || []) };
-    } catch (_) { etatsCat = { boite: new Set(), ajout: new Set(), suppr: new Set(), fav: new Set() }; }
+      etatsCat = { boite: new Set(e.surBoite || []), ajout: new Set(e.attenteAjout || []), suppr: new Set(e.attenteSuppr || []), modif: new Set(e.modifies || []), fav: new Set(e.favoris || []) };
+    } catch (_) { etatsCat = { boite: new Set(), ajout: new Set(), suppr: new Set(), modif: new Set(), fav: new Set() }; }
     // Les etoiles de l'arbre suivent les memes favoris (favoris.json) : sans
     // ca, elles n'arrivaient qu'au passage connecte, rate apres un appairage.
     if (vueArbre.majFavoris) vueArbre.majFavoris(etatsCat.fav);
@@ -992,7 +997,7 @@ export async function monterIHM(app) {
       catDetail.querySelectorAll('.ep-card[data-ep-uuid]').forEach((c) => {
         const uuid = c.getAttribute('data-ep-uuid');
         const cur = c.querySelector('.ep-pied > .ep-ind');
-        if (cur) cur.outerHTML = indicateurEp(etatTransitoire.get(uuid) || etatUUID(uuid), +c.dataset.i || 0);
+        if (cur) cur.outerHTML = indicateurEp(etatTransitoire.get(uuid) || etatUUID(uuid), +c.dataset.i || 0, estModifiee(uuid));
       });
       if (majBoutonSerie) majBoutonSerie();
     }
@@ -1004,6 +1009,14 @@ export async function monterIHM(app) {
     if (etatsCat.ajout.has(u)) return 'ajout';
     if (etatsCat.boite.has(u)) return 'boite';
     return '';
+  }
+  // estModifiee : sur la boite, mais une image ou un titre reste a envoyer. Ce
+  // n'est pas un etat de plus (les actions sont celles de 'boite'), seule
+  // l'etiquette change.
+  function estModifiee(u) { return etatUUID(u) === 'boite' && etatsCat.modif.has(u); }
+  function badgeSurBoite(modif) {
+    return modif ? '<span class="ep-badge modif" title="' + escAttr(t('ihm_etat_modif_titre')) + '">' + t('ihm_etat_ajout') + '</span>'
+      : '<span class="ep-badge surboite">' + t('ihm_etat_boite') + '</span>';
   }
   function serieSuivie(u) { return !!u && (etatsCat.boite.has(u) || etatsCat.ajout.has(u)); }
   // Favori pose par l'enfant sur la boite (fav.bin, lecture seule).
@@ -1098,11 +1111,11 @@ export async function monterIHM(app) {
   // Indicateur d'etat d'un episode dans le detail. Enveloppe unique `.ep-ind`
   // (une seule cible pour majIndicateurEp). Etats "sur la boite"/"a synchroniser"
   // portent un bouton Supprimer ; "a supprimer" un bouton Annuler.
-  function indicateurEp(etat, i) {
+  function indicateurEp(etat, i, modif) {
     const del = '<button class="ep-del" data-del title="' + escAttr(t('ihm_ep_suppr')) + '" aria-label="' + escAttr(t('ihm_ep_suppr')) + '">' + icone('trash-2') + '</button>';
     const undo = '<button class="ep-undo" data-undo title="' + escAttr(t('ihm_ep_annuler')) + '" aria-label="' + escAttr(t('ihm_ep_annuler')) + '">' + icone('undo-2') + '</button>';
     const wrap = (inner) => '<span class="ep-ind">' + inner + '</span>';
-    if (etat === 'boite') return wrap('<span class="ep-badge surboite">' + t('ihm_etat_boite') + '</span>' + del);
+    if (etat === 'boite') return wrap(badgeSurBoite(modif) + del);
     if (etat === 'attente') return wrap('<span class="ep-badge attente" title="' + t('ihm_etat_attente') + '">' + t('ihm_etat_attente') + '</span>');
     if (etat === 'ajout') return wrap('<span class="ep-badge ajout">' + t('ihm_etat_ajout') + '</span>' + del);
     if (etat === 'suppr') return wrap('<span class="ep-badge suppr">' + t('ihm_etat_suppr') + '</span>' + undo);
@@ -1373,7 +1386,7 @@ export async function monterIHM(app) {
         + '<button class="ep-txt" type="button" aria-expanded="' + ouvert + '"><b>' + esc(e.title) + '</b>'
         + '<span class="ep-date">' + esc(datePub(e.published)) + '</span><span class="ep-desc">' + desc + '</span></button>'
         + progres
-        + '<div class="ep-pied">' + indicateurEp(etat, i) + '</div></article>';
+        + '<div class="ep-pied">' + indicateurEp(etat, i, estModifiee(e.uuid)) + '</div></article>';
     };
     const rendreLigne = (el, r) => {
       el.classList.add('ep-ligne');
@@ -1618,11 +1631,11 @@ export async function monterIHM(app) {
   // Ligne d'etat vis-a-vis de l'arbre : badge d'etat + bouton d'action sur la
   // MEME ligne (meme motif que les episodes du catalogue, .ep-badge/.ep-del...).
   // Non dans l'arbre -> bouton "Ajouter". Sinon badge + retrait / annulation.
-  function ligneArbrePerso(etat) {
+  function ligneArbrePerso(etat, modif) {
     const rem = '<button class="ep-del" data-act="arbre-rem" title="' + escAttr(t('ihm_perso_arbre_rem')) + '" aria-label="' + escAttr(t('ihm_perso_arbre_rem')) + '">' + icone('trash-2') + '</button>';
     const undo = '<button class="ep-undo" data-act="arbre-undo" title="' + escAttr(t('ihm_perso_arbre_undo')) + '" aria-label="' + escAttr(t('ihm_perso_arbre_undo')) + '">' + icone('undo-2') + '</button>';
     const ligne = (inner) => '<span class="ep-ind">' + inner + '</span>';
-    if (etat === 'boite') return ligne('<span class="ep-badge surboite">' + t('ihm_etat_boite') + '</span>' + rem);
+    if (etat === 'boite') return ligne(badgeSurBoite(modif) + rem);
     if (etat === 'ajout') return ligne('<span class="ep-badge ajout">' + t('ihm_etat_ajout') + '</span>' + rem);
     if (etat === 'suppr') return ligne('<span class="ep-badge suppr">' + t('ihm_etat_suppr') + '</span>' + undo);
     return ligne('<button class="ep-add" data-act="arbre-add">' + t('ihm_add') + '</button>');
@@ -1672,7 +1685,7 @@ export async function monterIHM(app) {
       + caseSel(h) + lecteurPerso.bouton(h.uuid, true) + '</div>'
       + '<div class="ep-txt" title="' + escAttr(h.titre + '\n' + dateAjoutPerso(h.ajout)) + '"><b>' + esc(h.titre) + '</b></div>'
       + lecteurPerso.progres(h.uuid, h.duree)
-      + '<div class="ep-pied">' + ligneArbrePerso(etatUUID(h.uuid)) + boutonMenu(h) + '</div></article>';
+      + '<div class="ep-pied">' + ligneArbrePerso(etatUUID(h.uuid), estModifiee(h.uuid)) + boutonMenu(h) + '</div></article>';
   }
   function lignePerso(h, i) {
     return '<tr class="perso-ligne' + (lecteurPerso.actif(h.uuid) ? ' joue' : '') + '" data-uuid="' + escAttr(h.uuid) + '"><td>' + caseSel(h) + '</td>'
@@ -1680,7 +1693,7 @@ export async function monterIHM(app) {
         + '<div class="ep-txt"><b title="' + escAttr(h.titre) + '">' + esc(h.titre) + '</b>' + lecteurPerso.progres(h.uuid, h.duree) + '</div>' + favPerso(h) + '</div></td>'
       + '<td class="num">' + (h.duree ? fmtTemps(h.duree) : '') + '</td><td class="num att">' + metaPerso(h) + '</td>'
       + '<td class="att">' + esc(jourAjout(h.ajout)) + '</td>'
-      + '<td><div class="ep-pied">' + ligneArbrePerso(etatUUID(h.uuid)) + boutonMenu(h) + '</div></td></tr>';
+      + '<td><div class="ep-pied">' + ligneArbrePerso(etatUUID(h.uuid), estModifiee(h.uuid)) + boutonMenu(h) + '</div></td></tr>';
   }
 
   // Selection : toujours une partie de ce qui est affiche, pour qu'une action
@@ -1780,7 +1793,7 @@ export async function monterIHM(app) {
   function renderPerso() {
     const wrap = q('#persoWrap');
     if (persoVue.dossier !== TOUTES && persoVue.dossier !== A_RANGER && !persoDossiers.some((d) => d.id === persoVue.dossier)) persoVue.dossier = TOUTES;
-    const { visibles, nombres } = selectionner(persoListe, { ...persoVue, dossiers: persoDossiers }, etatUUID);
+    const { visibles, nombres } = selectionner(persoListe, { ...persoVue, dossiers: persoDossiers }, (u) => (estModifiee(u) ? 'modif' : etatUUID(u)));
     persoVisibles = visibles;
     const vus = new Set(visibles.map((h) => h.uuid));
     for (const u of persoSel) if (!vus.has(u)) persoSel.delete(u);
