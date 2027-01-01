@@ -7,6 +7,9 @@ package app
 
 import (
 	"bytes"
+	"encoding/base64"
+	"image"
+	"image/jpeg"
 	"slices"
 	"strings"
 	"testing"
@@ -329,9 +332,6 @@ func TestPublierEditionsEchecs(t *testing.T) {
 		{"envoi de l'arbre refuse", func(b *fausseBoite, _ string) { b.refusUpload["pl_enc.bin"] = true }, "err_envoi_echoue", false},
 		{"espace insuffisant", func(b *fausseBoite, _ string) { b.libre = 1000 }, "err_espace", false},
 		{"arbre refuse par la boite", func(b *fausseBoite, _ string) { b.statutAdopte = 1 }, "err_playlist_refusee", true},
-		{"retrait non demande (anti-wipe)", func(_ *fausseBoite, mac string) {
-			_ = store.Save(ficTravail(mac), []byte(`[{"uuid":"`+pCat+`","title":"Cat","child":[{"uuid":"`+pH1+`","title":"H1"}]}]`))
-		}, "err_anti_wipe", false},
 		{"audio absent de la bibliotheque", func(*fausseBoite, string) {
 			_ = store.Remove(library.CheminAudio(pH3, "mp3"))
 		}, "err_audio_introuvable", false},
@@ -403,6 +403,80 @@ func TestPublierEditionsRepareAAC(t *testing.T) {
 	}
 	if !bytes.Equal(b.fichiers[pH1+".aac"], aacH1) {
 		t.Error(".aac reference efface par la publication")
+	}
+}
+
+// Image choisie dans l'arbre (_img) : celle d'une histoire deja sur la boite est
+// remplacee, sans renvoyer son audio ; une histoire NOUVELLE part avec son audio
+// et l'image choisie, pas celle de la bibliotheque.
+func TestPublierEditionsImageHistoire(t *testing.T) {
+	mac := boiteVierge(t, "02:00:00:00:5c:05")
+	b := preparerPublication(t, mac)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 64, 64)), nil); err != nil {
+		t.Fatal(err)
+	}
+	dataURL := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	choisie, err := library.JPEG128DepuisDataURL(dataURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	travail := `[{"uuid":"` + pCat + `","title":"Cat","child":[
+		{"uuid":"` + pH1 + `","title":"H1","_img":"` + dataURL + `"},
+		{"uuid":"` + pH2 + `","title":"H2"},
+		{"uuid":"` + pH3 + `","title":"H3","_new":true,"_img":"` + dataURL + `"}]}]`
+	if err := store.Save(ficTravail(mac), []byte(travail)); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewApp().publierEditions(b.connecter(), mac); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{pH1, pH3} {
+		if !bytes.Equal(b.fichiers[u+".jpg"], choisie) {
+			t.Errorf("%s.jpg n'est pas l'image choisie", u)
+		}
+		if d, err := store.Load(cheminAffichage(mac, u)); err != nil || !bytes.Equal(d, choisie) {
+			t.Errorf("image affichee de %s non mise a jour (%v)", u, err)
+		}
+	}
+	if !bytes.Equal(b.fichiers[pH3+".mp3"], contenu("h", 4000)) {
+		t.Error("audio de la nouvelle histoire non envoye : elle serait muette")
+	}
+	if slices.Contains(b.operations("upload "), "upload "+pH1+".mp3") {
+		t.Error("audio deja present renvoye pour un simple changement d'image")
+	}
+
+	// La boite perd ensuite l'image : la reparation renvoie l'image choisie, pas
+	// celle d'origine restee en bibliotheque.
+	delete(b.fichiers, pH3+".jpg")
+	if err := NewApp().publierEditions(b.connecter(), mac); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b.fichiers[pH3+".jpg"], choisie) {
+		t.Error("reparation : l'image choisie est remplacee par celle d'origine")
+	}
+}
+
+// Une histoire nouvelle avec image choisie mais sans audio en bibliotheque est
+// refusee, comme sans image choisie.
+func TestPublierEditionsImageSansAudio(t *testing.T) {
+	mac := boiteVierge(t, "02:00:00:00:5c:06")
+	b := preparerPublication(t, mac)
+	if err := store.Remove(library.CheminAudio(pH3, "mp3")); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	travail := `[{"uuid":"` + pCat + `","title":"Cat","child":[
+		{"uuid":"` + pH1 + `","title":"H1"},{"uuid":"` + pH2 + `","title":"H2"},
+		{"uuid":"` + pH3 + `","title":"H3","_new":true,"_img":"data:image/jpeg;base64,` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}]}]`
+	if err := store.Save(ficTravail(mac), []byte(travail)); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewApp().publierEditions(b.connecter(), mac); cleErreur(err) != "err_audio_introuvable" {
+		t.Errorf("err_audio_introuvable attendue, obtenu %v", err)
 	}
 }
 

@@ -170,6 +170,10 @@ export function RestaurerBoite(arg1) {
   return window['go']['app']['App']['RestaurerBoite'](arg1);
 }
 
+export function RetablirAjouts(arg1) {
+  return window['go']['app']['App']['RetablirAjouts'](arg1);
+}
+
 export function ResumerSynchro(arg1) {
   return window['go']['app']['App']['ResumerSynchro'](arg1);
 }
