@@ -99,6 +99,7 @@ export namespace app {
 	    ssid: string;
 	    nom: string;
 	    firmware?: string;
+	    firmware_accepte?: string;
 	    stockage_total?: number;
 	    stockage_libre?: number;
 	    derniere_sync?: number;
@@ -115,6 +116,7 @@ export namespace app {
 	        this.ssid = source["ssid"];
 	        this.nom = source["nom"];
 	        this.firmware = source["firmware"];
+	        this.firmware_accepte = source["firmware_accepte"];
 	        this.stockage_total = source["stockage_total"];
 	        this.stockage_libre = source["stockage_libre"];
 	        this.derniere_sync = source["derniere_sync"];

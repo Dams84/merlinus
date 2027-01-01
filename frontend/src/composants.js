@@ -71,20 +71,25 @@ export function barreStockage(opts) {
     + '</div>';
 }
 
+// erreurIHM : {cle, params} d'une erreur du Go destinee a l'utilisateur, sinon null.
+export function erreurIHM(e) {
+  const s = typeof e === 'string' ? e : String((e && e.message) || e);
+  const i = s.indexOf('ihm:{');
+  if (i < 0) return null;
+  try { return JSON.parse(s.slice(i + 4)); } catch (_) { return null; }
+}
+
 // msgErreur : texte a afficher pour une erreur renvoyee par le Go. Une erreur
 // destinee a l'utilisateur arrive sous la forme "ihm:{cle, params}" et est
 // traduite (parametres *Octets formates en taille lisible) ; toute autre erreur
 // (systeme, reseau) est affichee telle quelle.
 export function msgErreur(e) {
   const s = typeof e === 'string' ? e : String((e && e.message) || e);
-  const i = s.indexOf('ihm:{');
-  if (i < 0) return s;
-  try {
-    const o = JSON.parse(s.slice(i + 4));
-    const p = Object.assign({}, o.params || {});
-    for (const k of Object.keys(p)) if (k.endsWith('Octets')) p[k] = fmtOctets(p[k]);
-    return t(o.cle, p);
-  } catch (_) { return s; }
+  const o = erreurIHM(s);
+  if (!o) return s;
+  const p = Object.assign({}, o.params || {});
+  for (const k of Object.keys(p)) if (k.endsWith('Octets')) p[k] = fmtOctets(p[k]);
+  return t(o.cle, p);
 }
 
 // urlImageBoite : illustration d'un noeud de la boite (servie par Go, gardee une

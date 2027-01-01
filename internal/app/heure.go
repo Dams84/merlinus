@@ -19,7 +19,18 @@ const toleranceHeure = 5
 // la boite injoignable (l'IHM reessaie), true sinon : un echec est journalise,
 // jamais affiche ni bloquant.
 func (a *App) RegleHeure(mac string) (bool, error) {
-	err := a.sonderBoite(mac, func(c *device.Client) error { return reglerHeure(c, mac, time.Now()) })
+	err := a.sonderBoite(mac, func(c *device.Client) error {
+		// Seule ecriture faite sans que l'utilisateur la demande : pas sur une
+		// version qu'il n'a pas acceptee.
+		v, accepte, err := a.firmwareAccepte(c, mac)
+		if err != nil {
+			return err
+		}
+		if !accepte {
+			return fmt.Errorf("version %s de la boite ni validee ni acceptee", v)
+		}
+		return reglerHeure(c, mac, time.Now())
+	})
 	if errors.Is(err, errOccupee) || errors.Is(err, errInjoignable) {
 		return false, nil
 	}

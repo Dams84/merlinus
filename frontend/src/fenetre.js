@@ -14,6 +14,9 @@ export function gererFenetre(modal, fermer) {
   const surFocus = (e) => { if (!modal.contains(e.target)) avant = e.target; };
   const surTouche = (e) => {
     if (modal.hidden || e.defaultPrevented) return;
+    // Une autre fenetre est ouverte par-dessus : le clavier est a elle.
+    const dessus = Array.from(document.querySelectorAll('.modal-back:not([hidden])')).pop();
+    if (dessus && dessus !== modal && (modal.compareDocumentPosition(dessus) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
     if (e.key === 'Escape') { e.preventDefault(); fermer(); return; }
     if (e.key !== 'Tab') return;
     const els = Array.from(modal.querySelectorAll(FOCUSABLES)).filter((x) => x.getClientRects().length);

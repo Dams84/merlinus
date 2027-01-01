@@ -105,6 +105,19 @@ func (b *fausseBoite) connecter() *device.Client {
 // apres une coupure, l'une apres l'autre.
 func (b *fausseBoite) connecterDurable() *device.Client {
 	b.t.Helper()
+	c, err := device.Dial(b.ecouter(), time.Second)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	c.SetTimeout(2 * time.Second)
+	b.t.Cleanup(func() { c.Close() })
+	return c
+}
+
+// ecouter demarre la fausse boite, une connexion apres l'autre, et renvoie son
+// adresse.
+func (b *fausseBoite) ecouter() string {
+	b.t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		b.t.Fatal(err)
@@ -120,13 +133,8 @@ func (b *fausseBoite) connecterDurable() *device.Client {
 			conn.Close()
 		}
 	}()
-	c, err := device.Dial(ln.Addr().String(), time.Second)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	c.SetTimeout(2 * time.Second)
-	b.t.Cleanup(func() { ln.Close(); c.Close() })
-	return c
+	b.t.Cleanup(func() { ln.Close() })
+	return ln.Addr().String()
 }
 
 func (b *fausseBoite) estAbsente() bool {

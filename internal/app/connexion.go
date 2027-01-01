@@ -21,6 +21,9 @@ var (
 	errAutreBoite  = errors.New("autre boite, ou identite illisible")
 )
 
+// adresseBoite : adresse de la boite sur son propre Wi-Fi (remplacee par les tests).
+var adresseBoite = device.DefaultAddr()
+
 // sonderBoite ouvre une connexion courte vers la boite mac et y execute fn.
 // Renvoie errOccupee, errInjoignable ou errAutreBoite sans rien executer dans
 // ces cas (identite illisible = autre boite : on n'attribue rien a mac), sinon
@@ -49,7 +52,7 @@ func (a *App) sonderBoiteAttendre(mac string, attente time.Duration, fn func(c *
 		return errOccupee
 	}
 	defer a.connMu.Unlock()
-	c, err := device.Dial(device.DefaultAddr(), 1500*time.Millisecond)
+	c, err := device.Dial(adresseBoite, 1500*time.Millisecond)
 	if err != nil {
 		return errInjoignable
 	}
@@ -71,7 +74,8 @@ var attenteConnexion = 10 * time.Second
 // mac (publication, Wi-Fi, horaires, restauration) et y execute fn : progression
 // "prog_connexion", jusqu'a 8 pings, chacun sur une connexion neuve si le precedent a echoue (la boite peut tarder a repondre juste
 // apres le passage en AP), puis verifierIdentite (ne jamais ecrire la mauvaise
-// boite). Les messages d'erreur sont destines a l'utilisateur.
+// boite) et controlerEcriture (jamais sur une version inconnue sans accord).
+// Les messages d'erreur sont destines a l'utilisateur.
 func (a *App) connecterPourEcrire(mac string, fn func(c *device.Client) error) error {
 	a.emitProgres("prog_connexion", 0)
 	if !a.prendreConnexion(attenteConnexion) {
@@ -80,7 +84,7 @@ func (a *App) connecterPourEcrire(mac string, fn func(c *device.Client) error) e
 	defer a.connMu.Unlock()
 	a.ecriture.Store(true)
 	defer a.ecriture.Store(false)
-	c, err := device.Dial(device.DefaultAddr(), 10*time.Second)
+	c, err := device.Dial(adresseBoite, 10*time.Second)
 	if err != nil {
 		return errIHM("err_injoignable")
 	}
@@ -95,6 +99,9 @@ func (a *App) connecterPourEcrire(mac string, fn func(c *device.Client) error) e
 	}
 	c.SetTimeout(15 * time.Second)
 	if err := a.verifierIdentite(c, mac); err != nil {
+		return err
+	}
+	if err := a.controlerEcriture(c, mac); err != nil {
 		return err
 	}
 	return fn(c)
