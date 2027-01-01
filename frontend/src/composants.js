@@ -64,7 +64,7 @@ export function barreStockage(opts) {
   const stay = clamp(((usedMo - remMo) / total) * 100);
   const rem = clamp((remMo / total) * 100);
   const add = clamp((addMo / total) * 100);
-  return '<div class="storagebar ' + (opts.classe || '') + '" role="img" aria-label="Espace de stockage">'
+  return '<div class="storagebar ' + (opts.classe || '') + '" role="img" aria-label="' + escAttr(t('ihm_stockage')) + '">'
     + '<span class="sb-stay" style="left:0;width:' + stay + '%"></span>'
     + (rem ? '<span class="sb-rem" style="left:' + stay + '%;width:' + rem + '%"></span>' : '')
     + (add ? '<span class="sb-add" style="left:' + (stay + rem) + '%;width:' + add + '%"></span>' : '')

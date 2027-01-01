@@ -26,7 +26,26 @@ var (
 // ces cas (identite illisible = autre boite : on n'attribue rien a mac), sinon
 // l'erreur de fn.
 func (a *App) sonderBoite(mac string, fn func(c *device.Client) error) error {
-	if !a.connMu.TryLock() {
+	return a.sonderBoiteAttendre(mac, 0, fn)
+}
+
+// prendreConnexion attend au plus attente que la connexion se libere. Une sonde
+// de fond (EtatBoite, releves) la tient une ou deux secondes : une action
+// demandee par l'utilisateur ne doit pas etre refusee pour si peu.
+func (a *App) prendreConnexion(attente time.Duration) bool {
+	for fin := time.Now().Add(attente); ; time.Sleep(50 * time.Millisecond) {
+		if a.connMu.TryLock() {
+			return true
+		}
+		if !time.Now().Before(fin) {
+			return false
+		}
+	}
+}
+
+// sonderBoiteAttendre : sonderBoite, en patientant si la boite est occupee.
+func (a *App) sonderBoiteAttendre(mac string, attente time.Duration, fn func(c *device.Client) error) error {
+	if !a.prendreConnexion(attente) {
 		return errOccupee
 	}
 	defer a.connMu.Unlock()
@@ -45,18 +64,22 @@ func (a *App) sonderBoite(mac string, fn func(c *device.Client) error) error {
 	return fn(c)
 }
 
+// attenteConnexion : patience d'une ecriture quand la boite est occupee.
+var attenteConnexion = 10 * time.Second
+
 // connecterPourEcrire ouvre la connexion d'une operation d'ecriture sur la boite
 // mac (publication, Wi-Fi, horaires, restauration) et y execute fn : progression
-// "prog_connexion", jusqu'a 8 pings (la boite peut tarder a repondre juste
+// "prog_connexion", jusqu'a 8 pings, chacun sur une connexion neuve si le precedent a echoue (la boite peut tarder a repondre juste
 // apres le passage en AP), puis verifierIdentite (ne jamais ecrire la mauvaise
 // boite). Les messages d'erreur sont destines a l'utilisateur.
 func (a *App) connecterPourEcrire(mac string, fn func(c *device.Client) error) error {
-	if !a.connMu.TryLock() {
+	a.emitProgres("prog_connexion", 0)
+	if !a.prendreConnexion(attenteConnexion) {
 		return errIHM("err_occupee")
 	}
 	defer a.connMu.Unlock()
-
-	a.emitProgres("prog_connexion", 0)
+	a.ecriture.Store(true)
+	defer a.ecriture.Store(false)
 	c, err := device.Dial(device.DefaultAddr(), 10*time.Second)
 	if err != nil {
 		return errIHM("err_injoignable")

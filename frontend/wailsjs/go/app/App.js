@@ -54,6 +54,10 @@ export function EditionsEnAttente(arg1) {
   return window['go']['app']['App']['EditionsEnAttente'](arg1);
 }
 
+export function EffacementsEnAttente(arg1) {
+  return window['go']['app']['App']['EffacementsEnAttente'](arg1);
+}
+
 export function EjecterBoite(arg1) {
   return window['go']['app']['App']['EjecterBoite'](arg1);
 }
@@ -94,8 +98,8 @@ export function ImporterFichiersDeposes(arg1) {
   return window['go']['app']['App']['ImporterFichiersDeposes'](arg1);
 }
 
-export function ImporterHistoirePerso() {
-  return window['go']['app']['App']['ImporterHistoirePerso']();
+export function ImporterHistoirePerso(arg1) {
+  return window['go']['app']['App']['ImporterHistoirePerso'](arg1);
 }
 
 export function Internet() {
@@ -136,6 +140,10 @@ export function NouveautesAccueil(arg1) {
 
 export function PublierEditions(arg1) {
   return window['go']['app']['App']['PublierEditions'](arg1);
+}
+
+export function Quitter() {
+  return window['go']['app']['App']['Quitter']();
 }
 
 export function RadiosDisponibles(arg1) {

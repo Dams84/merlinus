@@ -16,8 +16,14 @@ import (
 // doute (arbre illisible, preparation refusee), renvoie vrai : la publication
 // affichera elle-meme la raison du refus.
 func (a *App) EditionsEnAttente(mac string) bool {
-	travail, err := store.Load(ficTravail(mac))
-	if err != nil || len(travail) == 0 {
+	if a.EffacementsEnAttente(mac) {
+		return true // une synchronisation precedente n'a pas fini son menage
+	}
+	travail, err := lireTravail(mac)
+	if err != nil {
+		return true
+	}
+	if len(travail) == 0 {
 		return false // aucune edition
 	}
 	brut, err := store.Load(ficArbre(mac))

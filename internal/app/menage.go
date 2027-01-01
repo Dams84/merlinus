@@ -39,7 +39,9 @@ var reUUIDTexte = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 // menageDemarrage lance les deux menages ; un echec est journalise, jamais
 // bloquant.
 func (a *App) menageDemarrage() {
+	migrerArbres()
 	a.assurerSecoursPerso()
+	a.assurerSecoursRegistre()
 	a.muImport.Lock() // un import copie l'audio avant de l'inscrire au registre
 	n, o, err := purgerBibliotheque()
 	a.muImport.Unlock()
@@ -76,7 +78,7 @@ func fichiersVivants() []string {
 	out := []string{ficPerso, ficPersoSecours}
 	for _, k := range store.SousDossiers("travail/boites") {
 		d := "travail/boites/" + k
-		out = append(out, d+"/travail.json")
+		out = append(out, d+"/travail.json", d+"/arbre.json")
 		for _, s := range store.SousDossiers(d) {
 			if conserveAuRetrait(s) { // sauvegarde, archives de restauration
 				out = append(out, fichiersJSON(d+"/"+s)...)
@@ -84,9 +86,53 @@ func fichiersVivants() []string {
 		}
 	}
 	for _, k := range store.SousDossiers("cache/boites") {
-		out = append(out, "cache/boites/"+k+"/arbre.json")
+		out = append(out, "cache/boites/"+k+"/arbre.json") // non migre (abime) : annule la purge
 	}
 	return out
+}
+
+// migrerArbres range sous travail/ les arbres que les versions precedentes
+// gardaient dans cache/ : vider le cache faisait croire au menage que plus rien
+// n'etait reference, et la bibliotheque etait effacee.
+func migrerArbres() {
+	for _, k := range store.SousDossiers("cache/boites") {
+		ancien, nouveau := "cache/boites/"+k+"/arbre.json", "travail/boites/"+k+"/arbre.json"
+		if !store.Has(ancien) {
+			continue
+		}
+		if !store.Has(nouveau) {
+			d, err := lireJSONValide(ancien)
+			if err == nil {
+				err = store.Save(nouveau, d)
+			}
+			if err != nil {
+				log.Printf("menage : arbre de %s non deplace (%v)", k, err)
+				continue
+			}
+		}
+		_ = store.Remove(ancien)
+	}
+}
+
+// verifierArbresConnus : une boite inscrite dont l'arbre manque peut porter
+// n'importe quelle histoire. Erreur, pour ne rien purger a l'aveugle.
+func verifierArbresConnus() error {
+	d, err := chargerJSON(ficRegistre, ficRegistreSecours)
+	if err != nil {
+		return err
+	}
+	var l []BoiteMeta
+	if d != nil {
+		if err := json.Unmarshal(d, &l); err != nil {
+			return err
+		}
+	}
+	for _, m := range l {
+		if !store.Has(ficArbre(m.MAC)) && !store.Has(dirCacheBoite(m.MAC)+"/arbre.json") {
+			return fmt.Errorf("arbre de la boite %s absent", m.MAC)
+		}
+	}
+	return nil
 }
 
 // referencesBibliotheque : ensemble (minuscules) des uuid cites par les fichiers
@@ -131,6 +177,9 @@ func mediasOrphelins(noms []string, refs map[string]bool) []string {
 // purgerBibliotheque supprime les medias orphelins ; renvoie leur nombre et
 // leur taille.
 func purgerBibliotheque() (int, int64, error) {
+	if err := verifierArbresConnus(); err != nil {
+		return 0, 0, err
+	}
 	refs, err := referencesBibliotheque()
 	if err != nil {
 		return 0, 0, err

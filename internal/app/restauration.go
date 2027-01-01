@@ -389,8 +389,8 @@ func conserveAuRetrait(nom string) bool {
 
 // RetirerBoite retire une boite de Merlinus (registre, cache, travail) en
 // CONSERVANT sauvegarde et archives de restauration (conserveAuRetrait).
-func (a *App) RetirerBoite(mac string) {
-	a.modifierRegistre(func(l []BoiteMeta) []BoiteMeta {
+func (a *App) RetirerBoite(mac string) error {
+	err := a.modifierRegistre(func(l []BoiteMeta) []BoiteMeta {
 		out := l[:0]
 		for _, m := range l {
 			if !memeMAC(m.MAC, mac) {
@@ -399,7 +399,11 @@ func (a *App) RetirerBoite(mac string) {
 		}
 		return out
 	})
+	if err != nil {
+		return err // toujours inscrite : ne pas effacer ses donnees
+	}
 	purgerBoite(mac)
+	return nil
 }
 
 // purgerBoite efface cache et travail d'une boite SAUF les dossiers conserves

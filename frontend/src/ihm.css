@@ -4,17 +4,17 @@
 
 .ihm-root{
   --bg:#ECE7F8; --panel:#FAF7FE; --card:#FFFFFF; --border:#E0D6F0;
-  --text:#4A4470; --muted:#7D77A6; --accent:#7C6EDC; --gold:#E9C795;
+  --text:#4A4470; --muted:#655F8E; --accent:#6253C6; --gold:#E9C795; --attente:#80590F;
   --c-hist:#E890A9; --c-doc:#63B9A2; --c-calme:#8CA0E6; --c-mus:#EFA478;
-  --ok:#4BA377; --danger:#D96578;
-  --accent-soft:rgba(124,110,220,.12); --on-accent:#FFFFFF;
+  --ok:#27724F; --danger:#B23A50;
+  --accent-soft:rgba(98,83,198,.10); --on-accent:#FFFFFF;
   --shadow:0 6px 22px rgba(60,45,110,.10);
   --shadow-lg:0 14px 40px rgba(60,45,110,.16);
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]) .ihm-root{
     --bg:#201C39; --panel:#2B2650; --card:#322D57; --border:#413A6E;
-    --text:#F2EEFB; --muted:#BCB6DD; --accent:#ABA0F0; --gold:#E9C795;
+    --text:#F2EEFB; --muted:#BCB6DD; --accent:#ABA0F0; --gold:#E9C795; --attente:#E9C795;
     --ok:#5FBE8C; --danger:#E97E90;
     --accent-soft:rgba(171,160,240,.16); --on-accent:#201C39;
     --shadow:0 6px 22px rgba(0,0,0,.28);
@@ -23,7 +23,7 @@
 }
 :root[data-theme="dark"] .ihm-root{
   --bg:#201C39; --panel:#2B2650; --card:#322D57; --border:#413A6E;
-  --text:#F2EEFB; --muted:#BCB6DD; --accent:#ABA0F0; --gold:#E9C795;
+  --text:#F2EEFB; --muted:#BCB6DD; --accent:#ABA0F0; --gold:#E9C795; --attente:#E9C795;
   --ok:#5FBE8C; --danger:#E97E90;
   --accent-soft:rgba(171,160,240,.16); --on-accent:#201C39;
   --shadow:0 6px 22px rgba(0,0,0,.28);
@@ -137,7 +137,7 @@
 
 /* Statut + édition du nom dans la popup */
 .ac-status{font-family:"Nunito";font-weight:600}
-.ac-status.on{color:var(--ok)} .ac-status.off{color:var(--muted)} .ac-status.busy{color:var(--gold)}
+.ac-status.on{color:var(--ok)} .ac-status.off{color:var(--muted)} .ac-status.busy{color:var(--attente)}
 .ac-status.on::before,.ac-status.off::before,.ac-status.busy::before{content:"● "}
 .ac-edit{margin-left:auto;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:15px;border-radius:8px;padding:4px 8px;flex:0 0 auto}
 .ac-edit:hover{color:var(--accent);background:var(--bg)}
@@ -409,7 +409,7 @@
 .bt-badge.neuf{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 /* Drag & drop des catégories */
 .bt-grip{cursor:grab;color:var(--muted);opacity:.5;width:16px;text-align:center;padding:0;flex:0 0 auto;user-select:none;font-size:14px;line-height:1}
-.bt-grip:hover{opacity:1}
+.bt-grip:hover,.bt-grip:focus-visible{opacity:1}
 .bt-node.dragging{opacity:.4}
 /* Reordonnancement facon iOS : les items voisins "se poussent" pour ouvrir un
    espace la ou le noeud deplace va s'inserer (marge animee, cf. transition de
@@ -461,10 +461,12 @@
   border:1px solid color-mix(in srgb,var(--danger) 55%,transparent);border-radius:12px;padding:11px 14px;cursor:pointer}
 .danger-btn:hover:not(:disabled){background:color-mix(in srgb,var(--danger) 12%,transparent)}
 .danger-btn:disabled{opacity:.5;cursor:not-allowed}
-#wifiModal .inner,#retraitModal .inner{background:var(--panel);border:1px solid var(--border);border-radius:20px;
+#wifiModal .inner,#retraitModal .inner,.modal-back.confirmation .inner{background:var(--panel);border:1px solid var(--border);border-radius:20px;
   padding:24px 22px;box-shadow:var(--shadow-lg)}
-#wifiModal h3,#retraitModal h3{margin:0 0 6px;font-family:"Quicksand";font-weight:700;font-size:19px;color:var(--text)}
-#wifiModal .sub,#retraitModal .sub{margin:0 0 16px}
+.confirmation h3{overflow-wrap:anywhere}
+.confirmation .sub{margin:0 0 16px;color:var(--muted);line-height:1.55}
+#wifiModal h3,#retraitModal h3,.modal-back.confirmation h3{margin:0 0 6px;font-family:"Quicksand";font-weight:700;font-size:19px;color:var(--text)}
+#wifiModal .sub,#retraitModal .sub{margin:0 0 16px;color:var(--muted)}
 #retraitModal .sub{color:var(--muted);line-height:1.55}
 #retraitModal .sub:empty{display:none}
 #retraitModal [hidden]{display:none}
@@ -482,7 +484,7 @@
 #horModal .inner{background:var(--panel);border:1px solid var(--border);border-radius:20px;
   padding:24px 22px;box-shadow:var(--shadow-lg);max-height:min(84vh,720px);overflow:auto}
 #horModal h3{margin:0 0 6px;font-family:"Quicksand";font-weight:700;font-size:19px;color:var(--text)}
-#horModal .sub{margin:0 0 16px}
+#horModal .sub{margin:0 0 16px;color:var(--muted);line-height:1.55}
 .hor-row{display:grid;grid-template-columns:82px 1fr 92px;align-items:center;gap:12px;margin-bottom:12px}
 .hor-nom{font-family:"Quicksand";font-weight:600;font-size:13px;color:var(--text)}
 .hor-val{font-family:"Nunito";font-size:12.5px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
@@ -655,3 +657,22 @@
 .ihm-root.avec-maj main{padding-bottom:84px}
 @keyframes maj-entree{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){.maj-bar{animation:none}}
+
+/* Annonce breve (fenetre.js), visible depuis tous les onglets */
+.annonce{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:120;max-width:min(640px,92vw);padding:12px 18px;
+  border-radius:14px;background:var(--card);color:var(--text);border:1px solid var(--border);box-shadow:var(--shadow-lg);font-weight:600;font-size:14px}
+.annonce.err{color:var(--danger);border-color:var(--danger)}
+.annonce[hidden]{display:none}
+#persoMsg{white-space:pre-line}
+
+/* Focus clavier visible partout */
+.ihm-root :is(button,input,[tabindex="0"]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Fenetre etroite (minimum 900 px) : la barre du haut se resserre au lieu de deborder */
+@media (max-width:1080px){
+  .topbar{gap:12px;padding-left:16px;padding-right:16px}
+  .brand small{display:none}
+  .tab{padding:9px 13px;font-size:14px;white-space:nowrap}
+  .tabs{gap:2px}
+  .ctl-c .txt{width:128px}
+}

@@ -126,6 +126,12 @@ func Save(rel string, data []byte) error {
 		tmp.Close()
 		return err
 	}
+	// Sur le disque AVANT le renommage : sinon une coupure de courant peut laisser
+	// le nouveau nom sur un contenu vide ou rempli de zeros.
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}

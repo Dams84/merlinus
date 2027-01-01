@@ -248,6 +248,11 @@ export function creerVueArbre(opts) {
   }
   function tailleSpan(n) { const o = tailleNoeud(n); return o > 0 ? '<span class="bt-taille">' + fmtOctets(o) + '</span>' : ''; }
 
+  // Poignee : glisser a la souris, ou fleches au clavier (voir deplacerClavier).
+  function poignee(path) {
+    const nom = escAttr(t('ihm_arbre_grip'));
+    return 'data-path="' + path + '" role="button" tabindex="0" title="' + nom + '" aria-label="' + nom + ' : ' + escAttr(titre(resoudre(path))) + '"';
+  }
   function renderNode(node, path, level, ancRem, sousRadio) {
     const rem = ancRem || !!node._rem;
     // Station radio : enfant d'un conteneur webradio. Rendu comme une histoire
@@ -255,7 +260,7 @@ export function creerVueArbre(opts) {
     // pour reordonner et le badge "nouvelle" si non synchronisee.
     if (sousRadio) {
       const dndH = ' data-dnd="' + path + '"';
-      const gripH = '<span class="bt-grip" data-grip title="Réordonner" aria-hidden="true">⠿</span>';
+      const gripH = '<span class="bt-grip" data-grip ' + poignee(path) + '>⠿</span>';
       return '<div class="bt-node bt-hist bt-radio-sta' + (rem ? ' rem' : '') + '"' + dndH + '>'
         + '<div class="bt-row">'
           + gripH
@@ -286,7 +291,7 @@ export function creerVueArbre(opts) {
           + (level === 1 && !ancRem ? boutonRenommer(path) : '')
           + (ancRem ? '<span class="bt-badge rem">' + t('ihm_arbre_a_retirer') + '</span>' : boutonRem(path, rem));
       const dnd = (level === 1 || level === 2) ? ' data-dnd="' + path + '"' : '';
-      const grip = (level === 1 || level === 2) ? '<span class="bt-grip" data-grip title="' + escAttr(t('ihm_arbre_grip')) + '" aria-hidden="true">⠿</span>' : '';
+      const grip = (level === 1 || level === 2) ? '<span class="bt-grip" data-grip ' + poignee(path) + '>⠿</span>' : '';
       return '<div class="bt-node bt-' + type + (rem ? ' rem' : '') + (open ? ' open' : '') + '"' + dnd + '>'
         + '<div class="bt-row bt-clic" data-act="toggle" data-path="' + path + '" role="button" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') + '">'
           + grip
@@ -301,7 +306,7 @@ export function creerVueArbre(opts) {
     // (niveau 2, sans serie) est deplacable entre categories par drag&drop.
     const l2 = (level === 2);
     const dndH = l2 ? ' data-dnd="' + path + '"' : '';
-    const gripH = l2 ? '<span class="bt-grip" data-grip title="Déplacer vers une catégorie" aria-hidden="true">⠿</span>' : '';
+    const gripH = l2 ? '<span class="bt-grip" data-grip ' + poignee(path) + '>⠿</span>' : '';
     return '<div class="bt-node bt-hist' + (rem ? ' rem' : '') + '"' + dndH + '>'
       + '<div class="bt-row">'
         + gripH
@@ -318,8 +323,14 @@ export function creerVueArbre(opts) {
     const cats = arbre.length
       ? arbre.map((c, i) => renderNode(c, String(i), 1, false)).join('')
       : '<div class="bt-empty">' + t('ihm_arbre_vide') + '</div>';
+    // L'arbre est re-rendu en entier (y compris par des relectures de fond) : sans
+    // cela, le focus clavier serait perdu a chaque fois.
+    const act = host.contains(document.activeElement) ? document.activeElement : null;
+    const cle = act && !act.matches('input') && act.getAttribute('data-path') != null
+      ? (act.matches('.bt-grip') ? '.bt-grip' : '[data-act="' + act.getAttribute('data-act') + '"]') + '[data-path="' + act.getAttribute('data-path') + '"]' : '';
     // "Nouvelle catégorie", puis "Ajouter les radios" seulement si absentes.
     host.innerHTML = cats + controleCreer();
+    const suite = cle && host.querySelector(cle); if (suite) suite.focus({ preventScroll: true });
     if (creating) { const inp = host.querySelector('#btNouvelleCat'); if (inp) inp.focus(); }
     // Image absente du cache -> on la mémorise et on retombe sur le dégradé.
     host.querySelectorAll('.bt-illimg').forEach((im) => im.addEventListener('error', () => {
@@ -406,8 +417,41 @@ export function creerVueArbre(opts) {
     render();
   });
 
+  // deplacerClavier : haut/bas dans la liste ; pour une serie ou une histoire,
+  // gauche/droite vers la categorie precedente/suivante (hors radio).
+  function deplacerClavier(path, touche) {
+    const [c, s] = path.split('.').map(Number);
+    const pas = touche === 'ArrowUp' || touche === 'ArrowLeft' ? -1 : 1;
+    const vertical = touche === 'ArrowUp' || touche === 'ArrowDown';
+    let cible;
+    if (s === undefined) {
+      if (!vertical || !arbre[c + pas]) return;
+      deplacerCategorie(c, c + pas, pas > 0);
+      cible = String(c + pas);
+    } else if (vertical) {
+      if (!arbre[c].child[s + pas]) return;
+      deplacerSerie(path, c + '.' + (s + pas), pas > 0);
+      cible = c + '.' + (s + pas);
+    } else {
+      if (arbre[c].webradio) return;
+      let d = c + pas;
+      while (arbre[d] && (arbre[d].webradio || !estConteneur(arbre[d]))) d += pas;
+      if (!arbre[d]) return;
+      deposerSerieDansCategorie(path, String(d));
+      cible = d + '.' + (arbre[d].child.length - 1);
+    }
+    render();
+    const g = host.querySelector('.bt-grip[data-path="' + cible + '"]'); if (g) g.focus();
+  }
+
   // Entrée / Espace sur une ligne de conteneur (hors saisie) = déplier/replier.
   host.addEventListener('keydown', (e) => {
+    const grip = e.target.closest('.bt-grip');
+    if (grip) {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); deplacerClavier(grip.getAttribute('data-path'), e.key); }
+      return;
+    }
+    if (e.target.closest('button')) return; // Entree sur un bouton de la ligne : son action, pas le repli
     if (!e.target.closest('input')) {
       const row = e.target.closest('.bt-row.bt-clic');
       if (row && (e.key === 'Enter' || e.key === ' ')) {

@@ -79,14 +79,15 @@ func TestReconcilierLocalCascadeRem(t *testing.T) {
 	if len(images) != 0 || len(nouveaux) != 0 {
 		t.Fatalf("images=%d nouveaux=%v, attendu aucun", len(images), nouveaux)
 	}
-	// Seules les FEUILLES sous le retrait sont recensees (pas les conteneurs).
-	attendu := map[string]bool{"h1": true, "h2": true, "h4": true}
+	// Feuilles ET conteneurs sous le retrait : un conteneur retire expres ne doit
+	// pas etre remis par remettreConteneursInconnus.
+	attendu := map[string]bool{"h1": true, "h2": true, "h4": true, "serie": true, "sous": true, "vide": true}
 	if len(retirees) != len(attendu) {
 		t.Fatalf("retirees = %v, attendu %v", retirees, attendu)
 	}
 	for u := range attendu {
 		if !retirees[u] {
-			t.Errorf("feuille %q absente de retirees (%v)", u, retirees)
+			t.Errorf("noeud %q absent de retirees (%v)", u, retirees)
 		}
 	}
 	if len(arbre) != 1 || len(arbre[0].Children) != 1 || arbre[0].Children[0].UUID != "h3" {
