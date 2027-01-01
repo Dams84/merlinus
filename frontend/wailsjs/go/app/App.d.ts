@@ -9,6 +9,8 @@ export function ArbreBoite(arg1:string):Promise<Array<playlist.Node>>;
 
 export function ArbreTravail(arg1:string):Promise<string>;
 
+export function ArreterSynchro():Promise<void>;
+
 export function ArreterVeille():Promise<void>;
 
 export function Boites():Promise<Array<app.Boite>>;
@@ -16,6 +18,8 @@ export function Boites():Promise<Array<app.Boite>>;
 export function CatalogueInitial(arg1:string):Promise<Array<itunes.Podcast>>;
 
 export function ChoisirImage():Promise<string>;
+
+export function CreerDossierPerso(arg1:string,arg2:string):Promise<string>;
 
 export function DefinirHoraires(arg1:string,arg2:device.Horaires):Promise<void>;
 
@@ -67,6 +71,8 @@ export function LireHoraires(arg1:string):Promise<device.Horaires>;
 
 export function LireStockage(arg1:string):Promise<app.Stockage>;
 
+export function ListerDossiersPerso():Promise<Array<app.DossierPerso>>;
+
 export function ListerHistoiresPerso():Promise<Array<app.HistoirePerso>>;
 
 export function NommerBoite(arg1:string,arg2:string):Promise<void>;
@@ -79,17 +85,27 @@ export function Quitter():Promise<void>;
 
 export function RadiosDisponibles(arg1:string):Promise<app.RadiosResult>;
 
+export function RangerHistoiresPerso(arg1:Array<string>,arg2:string):Promise<void>;
+
 export function RechercheCatalogue(arg1:string,arg2:string):Promise<Array<itunes.Podcast>>;
 
 export function RegleHeure(arg1:string):Promise<boolean>;
+
+export function RenommerDossierPerso(arg1:string,arg2:string):Promise<void>;
 
 export function RenommerHistoirePerso(arg1:string,arg2:string):Promise<void>;
 
 export function RestaurerBoite(arg1:string):Promise<void>;
 
+export function ResumerSynchro(arg1:string):Promise<app.ResumeSync>;
+
+export function RetablirAjouts(arg1:string):Promise<void>;
+
 export function RetirerBoite(arg1:string):Promise<void>;
 
 export function SupprimerBoite(arg1:string):Promise<void>;
+
+export function SupprimerDossierPerso(arg1:string):Promise<void>;
 
 export function SupprimerHistoirePerso(arg1:string):Promise<void>;
 

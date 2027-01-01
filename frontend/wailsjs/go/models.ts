@@ -100,6 +100,22 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class DossierPerso {
+	    id: string;
+	    nom: string;
+	    parent: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DossierPerso(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.nom = source["nom"];
+	        this.parent = source["parent"];
+	    }
+	}
 	export class EchecImport {
 	    nom: string;
 	    erreur: string;
@@ -211,6 +227,7 @@ export namespace app {
 	    duree: number;
 	    img?: string;
 	    referencee: boolean;
+	    dossier?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new HistoirePerso(source);
@@ -227,6 +244,23 @@ export namespace app {
 	        this.duree = source["duree"];
 	        this.img = source["img"];
 	        this.referencee = source["referencee"];
+	        this.dossier = source["dossier"];
+	    }
+	}
+	export class HistoireResume {
+	    titre: string;
+	    parent: string;
+	    octets: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoireResume(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.titre = source["titre"];
+	        this.parent = source["parent"];
+	        this.octets = source["octets"];
 	    }
 	}
 	export class MiseAJour {
@@ -301,6 +335,7 @@ export namespace app {
 	}
 	export class ResultatImport {
 	    importes: number;
+	    uuids: string[];
 	    echecs: EchecImport[];
 	
 	    static createFrom(source: any = {}) {
@@ -310,6 +345,7 @@ export namespace app {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.importes = source["importes"];
+	        this.uuids = source["uuids"];
 	        this.echecs = this.convertValues(source["echecs"], EchecImport);
 	    }
 	
@@ -344,6 +380,60 @@ export namespace app {
 	        this.ok = source["ok"];
 	        this.message = source["message"];
 	    }
+	}
+	export class ResumeSync {
+	    ajouts: HistoireResume[];
+	    retraits: HistoireResume[];
+	    dossiersAjoutes: number;
+	    dossiersRetires: number;
+	    renommages: number;
+	    illustrations: number;
+	    deplacements: boolean;
+	    radios: boolean;
+	    menage: boolean;
+	    octetsAjout: number;
+	    octetsRetrait: number;
+	    octetsEnvoi: number;
+	    dureeSecondes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ResumeSync(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ajouts = this.convertValues(source["ajouts"], HistoireResume);
+	        this.retraits = this.convertValues(source["retraits"], HistoireResume);
+	        this.dossiersAjoutes = source["dossiersAjoutes"];
+	        this.dossiersRetires = source["dossiersRetires"];
+	        this.renommages = source["renommages"];
+	        this.illustrations = source["illustrations"];
+	        this.deplacements = source["deplacements"];
+	        this.radios = source["radios"];
+	        this.menage = source["menage"];
+	        this.octetsAjout = source["octetsAjout"];
+	        this.octetsRetrait = source["octetsRetrait"];
+	        this.octetsEnvoi = source["octetsEnvoi"];
+	        this.dureeSecondes = source["dureeSecondes"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class SerieNouveaute {
 	    uuid: string;

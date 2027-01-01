@@ -138,6 +138,7 @@ type App struct {
 
 	ecriture         atomic.Bool // ecriture en cours sur la boite : ne pas fermer (fermeture.go)
 	quitterQuandMeme atomic.Bool
+	arretSync        atomic.Bool // arret demande pendant l'envoi (resumesync.go)
 
 	sonde joignabilite // delai de detection vu par EtatBoite (sous connMu)
 
@@ -983,11 +984,16 @@ func choisirPlaylist(lire func(string) ([]byte, error), existe func(string) (boo
 // nouveaux (et les .aac que la boite a perdus), puis publie l'arbre complet :
 // pl_enc.bin, adoption par check_playlist.cmd, puis menage des seuls noeuds
 // retires (menageboite.go ; pas de clean_sd.cmd, BUGS.md B2). En l'absence
-// d'editions, elle republie l'arbre a l'identique.
-func (a *App) PublierEditions(mac string) error {
+// d'editions, elle republie l'arbre a l'identique. Ce que l'app officielle a
+// change entre-temps est d'abord fusionne (fusion.go).
+func (a *App) PublierEditions(mac string) error { return a.publier(mac, false) }
+
+// publier : retablir = true remet aussi les ajouts perdus sans edition en attente.
+func (a *App) publier(mac string, retablir bool) error {
 	debut := time.Now()
 	log.Printf("publication %s : debut", mac)
-	err := a.connecterPourEcrire(mac, func(c *device.Client) error { return a.publierEditions(c, mac) })
+	a.arretSync.Store(false)
+	err := a.connecterPourEcrire(mac, func(c *device.Client) error { return a.publierArbre(c, mac, retablir) })
 	if err != nil {
 		log.Printf("publication %s : echec apres %s : %v", mac, time.Since(debut).Round(time.Second), err)
 	} else {
@@ -996,7 +1002,7 @@ func (a *App) PublierEditions(mac string) error {
 	return err
 }
 
-func (a *App) publierEditions(c *device.Client, mac string) error {
+func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 
 	// Relire l'arbre reel (anti-wipe + champs authentiques : favorite/webradio/add_time).
 	a.emitProgres("prog_lecture_boite", 0)
@@ -1020,7 +1026,11 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	if err != nil {
 		return err // surtout pas "aucune edition" : elles seraient perdues
 	}
-	prep, err := preparerArbre(reel, travailJSON)
+	aPublier, fus, err := fusionnerAvecBoite(mac, travailJSON, reel, retablir)
+	if err != nil {
+		return err
+	}
+	prep, err := preparerArbre(reel, aPublier)
 	if err != nil {
 		return err
 	}
@@ -1087,8 +1097,8 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// partirait muette sur la boite.
 	histoires := playlist.Histoires(publie)
 	for _, u := range nouveaux {
-		if couverts[u] {
-			continue
+		if couverts[u] && !histoires[u] {
+			continue // serie, categorie, station : rien d'autre que l'image
 		}
 		if histoires[u] && library.ExtensionAudio(u) == "" {
 			return errIHM("err_audio_introuvable", "nom", nomNoeud(u))
@@ -1098,13 +1108,15 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 			if e != nil {
 				return errIHM("err_audio_introuvable", "nom", nomNoeud(u))
 			}
+			envois = append(envois, envoi{nom: u + "." + ext, source: library.CheminAudio(u, ext), taille: ta, histoire: true})
+			if couverts[u] {
+				continue // image choisie dans l'arbre : deja dans les envois
+			}
 			tj, e := store.Size(library.CheminIllustration(u))
 			if e != nil {
 				return errIHM("err_illustration_introuvable", "nom", nomNoeud(u))
 			}
-			envois = append(envois,
-				envoi{nom: u + "." + ext, source: library.CheminAudio(u, ext), taille: ta, histoire: true},
-				envoi{nom: u + ".jpg", source: library.CheminIllustration(u), taille: tj, cacheImg: u})
+			envois = append(envois, envoi{nom: u + ".jpg", source: library.CheminIllustration(u), taille: tj, cacheImg: u})
 		} else if tj, e := store.Size(library.CheminIllustration(u)); e == nil {
 			envois = append(envois, envoi{nom: u + ".jpg", source: library.CheminIllustration(u), taille: tj, cacheImg: u})
 		} else {
@@ -1118,18 +1130,29 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// Non bloquant : sans reponse fiable, on publie sans reparer.
 	aReparer := map[string]bool{}
 	for _, nom := range mediasAVerifier(publie, nouveaux) {
+		if err := a.siArret(mac); err != nil {
+			return err
+		}
 		if couverts[strings.TrimSuffix(nom, ".jpg")] {
 			continue // illustration deja dans les envois
 		}
 		present, _, err := c.IsFileExist(nom, nil)
 		if err != nil {
 			log.Printf("publication %s : verification des medias interrompue (%v)", mac, err)
+			if len(fus.retablies) > 0 {
+				return errIHM("err_envoi_echoue") // elles reviendraient muettes
+			}
 			break
 		}
 		if present {
 			continue
 		}
 		source := library.DirBibliotheque + "/" + nom
+		// Image : la derniere envoyee a CETTE boite (choisie dans l'arbre) avant
+		// celle d'origine, restee en bibliotheque.
+		if u, estImage := strings.CutSuffix(nom, ".jpg"); estImage && store.Has(cheminAffichage(mac, u)) {
+			source = cheminAffichage(mac, u)
+		}
 		ta, e := store.Size(source)
 		if e != nil {
 			continue
@@ -1170,6 +1193,7 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// initiale). envoye = octets credites ; transfere = octets vraiment envoyes.
 	debut := time.Now()
 	var envoye, transfere int64
+	var dureeEnvoi time.Duration // passee a envoyer des fichiers entiers (cf. noterDebit)
 	nbEnvois := len(envois)
 	progres := func(libelle string, faits int, enCours int64) {
 		fait := envoye + enCours
@@ -1202,6 +1226,8 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// des heures, le journal doit dire ou elle en est.
 	dernierPalier := int64(0)
 	dejaPresents := 0
+	defer func() { noterDebit(mac, transfere, dureeEnvoi) }()
+	surBoite := playlist.UUIDs(reel)
 	journaliser := func(faits int) {
 		p := envoye * 10 / total // dizaines de % atteintes
 		if p <= dernierPalier {
@@ -1212,6 +1238,11 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 		log.Printf("publication %s : %d %%, %d/%d fichier(s), %s envoyes, %d deja sur la boite, %.0f Ko/s", mac, p*10, faits, nbEnvois, moLisible(envoye), dejaPresents, debit)
 	}
 	for i, e := range envois {
+		// Dernier arret possible avant pl_enc.bin : une fois ce fichier pose, la
+		// boite pourrait le charger d'elle-meme, autant aller au bout.
+		if err := a.siArret(mac); err != nil {
+			return err
+		}
 		libelle := "prog_envoi_images"
 		if e.histoire {
 			libelle = "prog_envoi_histoires"
@@ -1244,6 +1275,10 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 				continue
 			}
 		}
+		if u, _, _ := strings.Cut(e.nom, "."); e.nom != nomPlaylist && !surBoite[u] {
+			noterEnvoi(mac, e.nom)
+		}
+		debutFichier := time.Now()
 		if err := televerserBride(c, e.nom, data, func(envoyeFichier int64) {
 			progres(libelle, i, envoyeFichier)
 		}); err != nil {
@@ -1252,6 +1287,7 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 		}
 		envoye += int64(len(data))
 		transfere += int64(len(data))
+		dureeEnvoi += time.Since(debutFichier)
 		progres(libelle, i+1, 0)
 		journaliser(i + 1)
 		if e.nom != nomPlaylist {
@@ -1299,6 +1335,9 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	retires := retirerMedias(c, mac, aEffacer)
 	noterEffacements(mac, slices.DeleteFunc(aEffacer, func(nom string) bool { return retires[nom] }))
 	a.noterStockage(c, mac) // apres le menage, avant EndSync (la boite quitte l'AP)
+	if fus.change {
+		a.releverContenu(c, mac, publie)
+	}
 	_ = c.EndSync()
 
 	// Succes : l'arbre local reflete la boite ; on solde les editions.
@@ -1333,6 +1372,7 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 		log.Printf("publication %s : travail modifie pendant la synchronisation, conserve pour la prochaine", mac)
 	}
 	a.marquerSync(mac) // date de derniere synchro (pour l'accueil)
+	a.emit(evtSyncBilan, fus.bilan(aReparer))
 	return nil
 }
 

@@ -10,6 +10,10 @@ export function ArbreTravail(arg1) {
   return window['go']['app']['App']['ArbreTravail'](arg1);
 }
 
+export function ArreterSynchro() {
+  return window['go']['app']['App']['ArreterSynchro']();
+}
+
 export function ArreterVeille() {
   return window['go']['app']['App']['ArreterVeille']();
 }
@@ -24,6 +28,10 @@ export function CatalogueInitial(arg1) {
 
 export function ChoisirImage() {
   return window['go']['app']['App']['ChoisirImage']();
+}
+
+export function CreerDossierPerso(arg1, arg2) {
+  return window['go']['app']['App']['CreerDossierPerso'](arg1, arg2);
 }
 
 export function DefinirHoraires(arg1, arg2) {
@@ -126,6 +134,10 @@ export function LireStockage(arg1) {
   return window['go']['app']['App']['LireStockage'](arg1);
 }
 
+export function ListerDossiersPerso() {
+  return window['go']['app']['App']['ListerDossiersPerso']();
+}
+
 export function ListerHistoiresPerso() {
   return window['go']['app']['App']['ListerHistoiresPerso']();
 }
@@ -150,12 +162,20 @@ export function RadiosDisponibles(arg1) {
   return window['go']['app']['App']['RadiosDisponibles'](arg1);
 }
 
+export function RangerHistoiresPerso(arg1, arg2) {
+  return window['go']['app']['App']['RangerHistoiresPerso'](arg1, arg2);
+}
+
 export function RechercheCatalogue(arg1, arg2) {
   return window['go']['app']['App']['RechercheCatalogue'](arg1, arg2);
 }
 
 export function RegleHeure(arg1) {
   return window['go']['app']['App']['RegleHeure'](arg1);
+}
+
+export function RenommerDossierPerso(arg1, arg2) {
+  return window['go']['app']['App']['RenommerDossierPerso'](arg1, arg2);
 }
 
 export function RenommerHistoirePerso(arg1, arg2) {
@@ -166,12 +186,24 @@ export function RestaurerBoite(arg1) {
   return window['go']['app']['App']['RestaurerBoite'](arg1);
 }
 
+export function ResumerSynchro(arg1) {
+  return window['go']['app']['App']['ResumerSynchro'](arg1);
+}
+
+export function RetablirAjouts(arg1) {
+  return window['go']['app']['App']['RetablirAjouts'](arg1);
+}
+
 export function RetirerBoite(arg1) {
   return window['go']['app']['App']['RetirerBoite'](arg1);
 }
 
 export function SupprimerBoite(arg1) {
   return window['go']['app']['App']['SupprimerBoite'](arg1);
+}
+
+export function SupprimerDossierPerso(arg1) {
+  return window['go']['app']['App']['SupprimerDossierPerso'](arg1);
 }
 
 export function SupprimerHistoirePerso(arg1) {

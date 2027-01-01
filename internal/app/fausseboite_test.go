@@ -40,6 +40,7 @@ type fausseBoite struct {
 	tailleFausse map[string]int   // l'inventaire (op12) annonce cette taille
 	statutAdopte byte             // reponse de check_playlist.cmd (0 = adoptee)
 	surGet       func(nom string) // appele a chaque GetFile (effets de bord pendant la sequence)
+	surUpload    func(nom string) // appele a chaque fichier recu
 	ecoutes      []byte           // historique (get_listening.cmd) ; nil = vide (reponse "02")
 	sansMAC      bool             // op30 repond trop court
 	firmware     []byte           // reponse de op5 (defaut : 2.1.23)
@@ -250,6 +251,9 @@ func (b *fausseBoite) recevoirFichier(conn net.Conn, p []byte) bool {
 		return false
 	}
 	b.journal = append(b.journal, "upload "+nom)
+	if b.surUpload != nil {
+		b.surUpload(nom)
+	}
 	if taille == 0 && !strings.HasSuffix(nom, ".cmd") {
 		b.t.Errorf("televersement de 0 octet (%s) : la vraie boite ne l'acquitte pas", nom)
 	}

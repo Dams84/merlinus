@@ -453,6 +453,7 @@
   background:var(--card);border:1px solid var(--border);border-radius:12px;padding:11px 14px;cursor:pointer}
 .opt-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
 .opt-btn:disabled{opacity:.5;cursor:not-allowed}
+.opt-aide{margin:-2px 4px 6px;font-size:12.5px;line-height:1.4;color:var(--muted)}
 .panel-sensible{margin-top:16px}
 .panel-radio{margin-top:16px}
 #radioSub{white-space:pre-line} /* une phrase par ligne */
@@ -464,6 +465,17 @@
 #wifiModal .inner,#retraitModal .inner,.modal-back.confirmation .inner{background:var(--panel);border:1px solid var(--border);border-radius:20px;
   padding:24px 22px;box-shadow:var(--shadow-lg)}
 .confirmation h3{overflow-wrap:anywhere}
+.resume-corps{max-height:min(52vh,420px);overflow-y:auto;margin:10px 0 14px;display:flex;flex-direction:column;gap:14px}
+.resume-bloc h4{display:flex;justify-content:space-between;gap:12px;margin:0 0 6px;font-family:"Quicksand";font-weight:700;font-size:15px;color:var(--text)}
+.resume-bloc.add h4{color:var(--ok)} .resume-bloc.rem h4{color:var(--danger)}
+.resume-bloc ul{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:12px;background:var(--card);max-height:170px;overflow-y:auto}
+.resume-bloc li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 12px;font-size:14px;color:var(--text);overflow-wrap:anywhere}
+.resume-bloc li + li{border-top:1px solid var(--border)}
+.resume-bloc small{flex:0 1 auto;max-width:45%;text-align:right;color:var(--muted);font-size:12.5px}
+.resume-envoi{display:flex;gap:10px;margin:0 0 16px}
+.resume-envoi div{flex:1;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.resume-envoi dt{font-size:12.5px;color:var(--muted)} .resume-envoi dd{margin:2px 0 0;font-weight:700;font-size:14.5px;color:var(--text)}
+#syncStop{margin-top:10px;text-align:center} #syncStop[hidden]{display:none}
 .confirmation .sub{margin:0 0 16px;color:var(--muted);line-height:1.55}
 #wifiModal h3,#retraitModal h3,.modal-back.confirmation h3{margin:0 0 6px;font-family:"Quicksand";font-weight:700;font-size:19px;color:var(--text)}
 #wifiModal .sub,#retraitModal .sub{margin:0 0 16px;color:var(--muted)}
@@ -688,16 +700,18 @@
 .perso-ligne .ep-pied{margin:0;padding:0;border:0;min-height:0}
 .perso-ligne.choisie td{background:var(--accent-soft)}
 @media (max-width:1180px){.perso-table :is(th,td):nth-child(4){display:none}}
+@media (max-width:1040px){.perso-table :is(th,td):nth-child(5){display:none}}
+:is([data-act="menu"],#persoDosMenu):hover{color:var(--accent);background:var(--accent-soft)}
 /* Actions sur la selection */
-.perso-sel{position:sticky;bottom:16px;z-index:6;margin-top:18px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px 10px 20px;
+.perso-sel{position:sticky;bottom:16px;z-index:6;margin-top:18px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 12px;
   border-radius:18px;background:#4A4470;color:#fff;box-shadow:var(--shadow-lg)}
 .ihm-root.avec-maj .perso-sel{bottom:84px}
 .perso-sel b{margin-right:auto;font-family:"Quicksand"}
-.perso-sel button{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 14px;border:0;border-radius:999px;background:#625C8C;color:#fff;font-family:"Quicksand";font-weight:700;font-size:13.5px;cursor:pointer}
+.perso-sel button{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 12px;border:0;border-radius:999px;background:#625C8C;color:#fff;font-family:"Quicksand";font-weight:700;font-size:13.5px;cursor:pointer}
 .perso-sel button:hover:not(:disabled){background:#7A73A8}
 .perso-sel button:disabled{opacity:.45;cursor:default}
 .perso-sel .ic{width:16px;height:16px}
-.perso-sel .rond{width:38px;padding:0;justify-content:center;background:transparent}
+.perso-sel .rond{order:-1;width:38px;padding:0;justify-content:center;background:transparent}
 .sync-lock .perso-sel :is([data-lot="ajouter"],[data-lot="retirer"]){opacity:.45;cursor:not-allowed}
 .menu{width:max-content;min-width:200px;max-width:300px}
 .menu .catpop-item{min-height:40px}
