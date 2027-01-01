@@ -29,6 +29,8 @@ export function DernieresEcoutes(arg1:string,arg2:number):Promise<app.DernieresE
 
 export function EditionsEnAttente(arg1:string):Promise<boolean>;
 
+export function EffacementsEnAttente(arg1:string):Promise<boolean>;
+
 export function EjecterBoite(arg1:string):Promise<void>;
 
 export function EnregistrerArbreTravail(arg1:string,arg2:string):Promise<void>;
@@ -49,7 +51,7 @@ export function EtatsBoite(arg1:string):Promise<app.EtatsUUID>;
 
 export function ImporterFichiersDeposes(arg1:Array<string>):Promise<app.ResultatImport>;
 
-export function ImporterHistoirePerso():Promise<app.ResultatImport>;
+export function ImporterHistoirePerso(arg1:string):Promise<app.ResultatImport>;
 
 export function Internet():Promise<boolean>;
 
@@ -70,6 +72,8 @@ export function NommerBoite(arg1:string,arg2:string):Promise<void>;
 export function NouveautesAccueil(arg1:string):Promise<Array<app.SerieNouveaute>>;
 
 export function PublierEditions(arg1:string):Promise<void>;
+
+export function Quitter():Promise<void>;
 
 export function RadiosDisponibles(arg1:string):Promise<app.RadiosResult>;
 

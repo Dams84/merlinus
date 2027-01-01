@@ -14,8 +14,9 @@ import { barreStockage, esc, escAttr, imgCat, icone, PAL, msgErreur } from './co
 import { fmtOctets, fmtDuree } from './format.js';
 import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
+import { gererFenetre, confirmer, annoncer } from './fenetre.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
@@ -119,7 +120,7 @@ function shell() {
         <span class="glyph"><img src="${iconeUrl}" alt=""></span>
         <span>Merlinus<small>${t('ihm_brand_sub')}</small></span>
       </div>
-      <div class="tabs" role="tablist" aria-label="Sections">
+      <div class="tabs" role="tablist" aria-label="${t('ihm_sections')}">
         <button class="tab" role="tab" aria-selected="true" data-view="accueil">${t('ihm_tab_accueil')}</button>
         <button class="tab" role="tab" aria-selected="false" data-view="catalogue">${t('ihm_tab_catalogue')}</button>
         <button class="tab" role="tab" aria-selected="false" data-view="histoires">${t('ihm_tab_histoires')}</button>
@@ -138,7 +139,7 @@ function shell() {
         <h1 class="page-title">${t('ihm_cat_titre')}</h1>
         <p class="lead">${t('ihm_cat_lead')}</p>
         <div class="catbar">
-          <div class="seg" id="srcSeg" role="group" aria-label="Source">
+          <div class="seg" id="srcSeg" role="group" aria-label="${t('ihm_cat_source')}">
             <button data-src="itunes" aria-pressed="true"><span class="src-dot" style="background:var(--c-hist)"></span>iTunes</button>
             <button data-src="radiofrance" aria-pressed="false"><span class="src-dot" style="background:var(--c-doc)"></span>Radio France</button>
           </div>
@@ -153,6 +154,7 @@ function shell() {
       <section class="view" id="histoires" role="tabpanel">
         <h1 class="page-title">${t('ihm_perso_titre')}</h1>
         <p class="lead">${t('ihm_perso_lead')}</p>
+        <div class="sync-msg err" id="persoMsg" role="alert" hidden></div>
         <div id="persoWrap"></div>
       </section>
       <section class="view" id="boite" role="tabpanel">
@@ -287,6 +289,8 @@ export async function monterIHM(app) {
   app.innerHTML = shell();
   const q = (sel) => app.querySelector(sel);
   surveillerMiseAJour(q);
+  const racine = q('.ihm-root');
+  const annonce = (txt, type) => annoncer(racine, txt, type);
 
   const boxCtl = q('#boxControl');
   function box() { return boites[active]; }
@@ -757,8 +761,9 @@ export async function monterIHM(app) {
       // Tailles (inventaire boite + ajouts en bibliotheque) : chargees a part
       // (asynchrone) et injectees dans la vue, qui se re-rend.
       TaillesArbre(mac).then((m) => { if (arbreMac === mac) vueArbre.setTailles(m || {}); }).catch(() => {});
-    } catch (_) {
+    } catch (e) {
       if (gen !== genArbre) return;
+      if (String(e).includes('err_travail_illisible')) afficheMsg(msgErreur(e), 'err');
       arbreMac = null;  // échec (boîte non lue) : on retentera au prochain affichage
       chargementEnCours = false;
       vueArbre.vide();
@@ -842,6 +847,11 @@ export async function monterIHM(app) {
     fileModifs = tache.catch(() => {});
     return tache;
   }
+  // editer : modifierTravail pour une action de l'utilisateur sans message a
+  // elle ; l'echec est annonce (rien n'a ete change).
+  async function editer(mac, mutation) {
+    try { return await modifierTravail(mac, mutation); } catch (e) { annonce(msgErreur(e), 'err'); return false; }
+  }
 
   // ---- Catalogue (données réelles : iTunes + Radio France) ----
   let curSrc = 'itunes';
@@ -871,29 +881,43 @@ export async function monterIHM(app) {
     await chargerCatalogue();
   }
 
+  // Jetons de chargement (cf. genArbre) : une reponse lente, arrivee apres une
+  // demande plus recente ou un retour a la liste, est jetee au lieu de s'afficher
+  // par-dessus.
+  let genListe = 0;
+  let genDetail = 0;
   // Charge et affiche la liste des series. NE ferme PAS le detail et ne
   // s'appelle jamais lui-meme via fermerDetail : pas de recursion possible.
   async function chargerCatalogue() {
     catInit = true;
-    if (!(await enLigne())) { afficheHorsLigne(catListWrap); return; }
+    const gen = ++genListe, src = curSrc;
+    const perime = () => gen !== genListe;
+    const connecte = await enLigne();
+    if (perime()) return;
+    if (!connecte) { afficheHorsLigne(catListWrap); return; }
     const terme = (searchInput.value || '').trim();
     catListWrap.innerHTML = etatCarte('', '', '', t('ihm_cat_loading'));
     try {
       let list;
-      if (terme) list = await RechercheCatalogue(curSrc, terme);
+      if (terme) list = await RechercheCatalogue(src, terme);
       else {
-        if (!catCache[curSrc]) catCache[curSrc] = await CatalogueInitial(curSrc);
-        list = catCache[curSrc];
+        if (!catCache[src]) catCache[src] = await CatalogueInitial(src);
+        list = catCache[src];
       }
       // Liste vide : on revérifie la connexion (elle a pu tomber entre-temps,
       // ex. bascule sur l'AP de la boite) pour ne pas afficher "aucun résultat"
       // alors que c'est Internet qui manque.
-      if (!(list && list.length) && !(await enLigne())) { afficheHorsLigne(catListWrap); return; }
+      const coupe = !(list && list.length) && !(await enLigne());
+      if (perime()) return;
+      if (coupe) { afficheHorsLigne(catListWrap); return; }
       await chargerEtats();
+      if (perime()) return;
       renderSeries(list || [], terme);
     } catch (e) {
-      journaliser('catalogue ' + curSrc + (terme ? ' recherche' : ' liste'), e);
-      if (!(await enLigne())) { afficheHorsLigne(catListWrap); return; }
+      journaliser('catalogue ' + src + (terme ? ' recherche' : ' liste'), e);
+      const connecte = await enLigne();
+      if (perime()) return;
+      if (!connecte) { afficheHorsLigne(catListWrap); return; }
       catListWrap.innerHTML = etatCarte('', '⚠️', t('ihm_cat_error'), detailErreurCatalogue(e), true);
       const r = catListWrap.querySelector('[data-retry]'); if (r) r.addEventListener('click', chargerCatalogue);
     }
@@ -938,13 +962,7 @@ export async function monterIHM(app) {
         const cur = c.querySelector('.ep-pied > .ep-ind');
         if (cur) cur.outerHTML = indicateurEp(etatTransitoire.get(uuid) || etatUUID(uuid), +c.dataset.i || 0);
       });
-      const bs = catDetail.querySelector('[data-serie-add]');
-      if (bs && !bs.classList.contains('loading')) { // pas pendant l'ajout de la serie
-        const suivie = serieSuivie(bs.dataset.uuid);
-        bs.classList.toggle('suivie', suivie);
-        bs.disabled = suivie;
-        bs.textContent = t(suivie ? 'ihm_serie_suivie' : 'ihm_serie_ajouter');
-      }
+      if (majBoutonSerie) majBoutonSerie();
     }
     const vh = q('#histoires'); if (vh && vh.classList.contains('active')) chargerPerso();
   }
@@ -964,10 +982,10 @@ export async function monterIHM(app) {
     // Les autres ecrivains relisent ici : attendre la file de la vue arbre, pour
     // qu'aucune de ses ecritures n'arrive APRES la leur.
     while (fileTravail) await fileTravail;
-    try {
-      const brut = await ArbreTravail(mac);
-      if (brut) { const a = JSON.parse(brut); if (Array.isArray(a)) return a; }
-    } catch (_) { /* ignore */ }
+    // Echec de lecture : l'erreur remonte. Repartir de l'arbre de la boite ferait
+    // ecraser les modifications en attente a la premiere edition.
+    const brut = await ArbreTravail(mac);
+    if (brut) { const a = JSON.parse(brut); if (Array.isArray(a)) return a; }
     return (await ArbreBoite(mac)) || []; // sans les categories systeme
   }
   // Categories editables (hors systeme) de l'arbre de travail.
@@ -996,7 +1014,7 @@ export async function monterIHM(app) {
     }
     // Backfill de l'identite catalogue (utile pour une serie creee avant, ou
     // reconstruite depuis la boite, qui ne l'avait pas encore).
-    if (!sn._src && curSrc) sn._src = curSrc;
+    if (!sn._src) sn._src = serie.src || curSrc;
     if (!sn._srcId && serie.id) sn._srcId = serie.id;
     if (!sn._srcImg && serie.image) sn._srcImg = serie.image;
     if (!Array.isArray(sn.child)) sn.child = [];
@@ -1029,9 +1047,18 @@ export async function monterIHM(app) {
       catPop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - catPop.offsetWidth - 8)) + 'px';
       catPop.style.top = Math.min(r.bottom + 6, window.innerHeight - catPop.offsetHeight - 8) + 'px';
       let fini = false;
-      const fermer = (uuid) => { if (fini) return; fini = true; catPop.hidden = true; document.removeEventListener('mousedown', horsClic, true); resolve(uuid); };
+      const touche = (e) => { if (e.key === 'Escape') { e.preventDefault(); fermer(null); } };
+      const fermer = (uuid) => {
+        if (fini) return; fini = true;
+        catPop.hidden = true;
+        document.removeEventListener('mousedown', horsClic, true); document.removeEventListener('keydown', touche, true);
+        if (anchorEl.isConnected) anchorEl.focus();
+        resolve(uuid);
+      };
+      document.addEventListener('keydown', touche, true);
       const horsClic = (e) => { if (!catPop.contains(e.target) && e.target !== anchorEl) fermer(null); };
       setTimeout(() => document.addEventListener('mousedown', horsClic, true), 0);
+      const premier = catPop.querySelector('[data-uuid]'); if (premier) premier.focus();
       catPop.querySelectorAll('[data-uuid]').forEach((b) => b.addEventListener('click', () => fermer(b.getAttribute('data-uuid'))));
     });
   }
@@ -1094,7 +1121,7 @@ export async function monterIHM(app) {
     if (!r.ok) return { ok: false, message: r.message };
     await modifierTravail(mac, (a) => { insererEpisode(a, serie, ep, categorieUUID); });
     // Serie suivie : memorise son identite catalogue (survit aux synchros).
-    if (serie && serie.uuid && serie.id) { try { EnregistrerSuivi(mac, serie.uuid, curSrc, serie.id, serie.image || '', serie.title || ''); } catch (_) {} }
+    if (serie && serie.uuid && serie.id) { try { EnregistrerSuivi(mac, serie.uuid, serie.src || curSrc, serie.id, serie.image || '', serie.title || ''); } catch (_) {} }
     return { ok: true };
   }
 
@@ -1176,6 +1203,8 @@ export async function monterIHM(app) {
 
   // Ferme uniquement la vue detail et revele la liste. Aucun rechargement.
   function fermerVueDetail() {
+    genDetail++; // une serie encore en chargement ne doit plus s'afficher
+    majBoutonSerie = null;
     detruireVL(); // libere les ecouteurs de scroll de la liste virtuelle
     catDetail.hidden = true; catListWrap.hidden = false;
   }
@@ -1198,20 +1227,17 @@ export async function monterIHM(app) {
       : 'background:' + grad('#8CA0E6', '#63B9A2');
     const n = feed && feed.episodes ? feed.episodes.length : (p.nbEpisode || 0);
     const desc = feed && feed.description ? '<p class="serie-desc">' + esc(feed.description) + '</p>' : '';
-    // Bouton Suivre/Suivie a DROITE du titre. Affiche seulement une fois le flux
-    // charge ET non vide : suivre une serie sans episode ecoutable n'a pas de sens
-    // (et on evite un bouton qui apparait puis disparait pendant le chargement).
-    const suivie = serieSuivie(p.uuid);
+    // Bouton "Ajouter toute la serie" a DROITE du titre, seulement une fois le flux
+    // charge ET non vide. Son libelle est pose par majBoutonSerie.
     const avecEpisodes = !!(feed && feed.episodes && feed.episodes.length);
     const bouton = avecEpisodes
-      ? '<div class="detail-suivre"><button class="serie-add' + (suivie ? ' suivie' : '') + '" data-serie-add'
-        + (suivie ? ' disabled' : '') + '>' + (suivie ? t('ihm_serie_suivie') : t('ihm_serie_ajouter')) + '</button></div>'
+      ? '<div class="detail-suivre"><button class="serie-add" type="button" data-serie-add></button></div>'
       : '';
     // Illustration grand format a gauche (meme gabarit que les cartes de
     // l'accueil), titre + bouton puis description a droite.
     return '<div class="detail-head"><div class="detail-thumb" style="' + vis + '">' + (img ? '' : '🎧') + '</div>'
       + '<div class="detail-info"><div class="detail-titre"><div class="detail-titre-txt">'
-      + '<p class="eyebrow" style="margin-bottom:2px">' + esc(srcLabel(curSrc)) + (p.artist ? ' · ' + esc(p.artist) : '') + '</p>'
+      + '<p class="eyebrow" style="margin-bottom:2px">' + esc(srcLabel(p.src || curSrc)) + (p.artist ? ' · ' + esc(p.artist) : '') + '</p>'
       + '<h1 class="page-title" style="font-size:26px">' + esc(p.title) + '</h1>'
       + (n ? '<p class="lead" style="margin-top:6px">' + t('ihm_ep_count', { n }) + '</p>' : '') + '</div>'
       + bouton + '</div>' + desc + '</div></div>';
@@ -1232,26 +1258,40 @@ export async function monterIHM(app) {
     m.hidden = !txt;
   }
 
-  async function ouvrirSerie(p) {
+  async function ouvrirSerie(serie) {
+    // La source est celle du moment de l'ouverture : en changer pendant le
+    // chargement (ou un long ajout) ne doit pas etiqueter la serie de travers.
+    const p = Object.assign({}, serie, { src: serie.src || curSrc });
+    const gen = ++genDetail;
+    const perime = () => gen !== genDetail;
+    majBoutonSerie = null;
+    detruireVL();
     catListWrap.hidden = true; catDetail.hidden = false;
     catDetail.innerHTML = boutonRetour() + enteteSerie(p) + etatCarte('', '', '', t('ihm_cat_loading'));
     lierRetour();
     window.scrollTo({ top: 0, behavior: 'auto' });
-    if (!(await enLigne())) { afficheHorsLigne(catDetail); return; }
+    const connecte = await enLigne();
+    if (perime()) return;
+    if (!connecte) { afficheHorsLigne(catDetail); return; }
     try {
       await chargerEtats();
-      const feed = await EpisodesSerie(curSrc, p.id);
+      const feed = await EpisodesSerie(p.src, p.id);
       const eps = (feed && feed.episodes) || [];
-      if (!eps.length && !(await enLigne())) { afficheHorsLigne(catDetail); return; }
+      const coupe = !eps.length && !(await enLigne());
+      if (perime()) return;
+      if (coupe) { afficheHorsLigne(catDetail); return; }
       afficherDetailSerie(p, feed, eps);
     } catch (e) {
-      journaliser('serie ' + curSrc + ' ' + p.id, e);
-      if (!(await enLigne())) { afficheHorsLigne(catDetail); return; }
+      journaliser('serie ' + p.src + ' ' + p.id, e);
+      const connecte = await enLigne();
+      if (perime()) return;
+      if (!connecte) { afficheHorsLigne(catDetail); return; }
       catDetail.innerHTML = boutonRetour() + etatCarte('', '⚠️', t('ihm_cat_error'), detailErreurCatalogue(e), true);
       lierRetour();
       const r = catDetail.querySelector('[data-retry]'); if (r) r.addEventListener('click', () => ouvrirSerie(p));
     }
   }
+  let majBoutonSerie = null; // rafraichit le bouton d'ajout de la serie affichee
   function afficherDetailSerie(p, feed, eps) {
     detruireVL();
     etatTransitoire = new Map();
@@ -1386,54 +1426,77 @@ export async function monterIHM(app) {
       clearTimeout(tResize);
       lecteur.detruire();
     };
-    // Ajout de la serie entiere (avancement global + par episode). Ecouteur pose
-    // meme si la serie est suivie : rafraichirEtats peut reactiver le bouton.
+    // Ajout de la serie entiere (avancement global + par episode), ou de ce qu'il
+    // en manque : le bouton annonce combien d'histoires seront telechargees, et
+    // permet d'arreter en cours de route.
     const bs = catDetail.querySelector('[data-serie-add]');
-    if (bs) bs.dataset.uuid = p.uuid || '';
+    const aAjouter = () => eps.filter((e) => e.audioSrc && !['boite', 'ajout', 'suppr'].includes(etatUUID(e.uuid)));
+    let ajoutSerie = null; // { arret } pendant l'ajout
+    majBoutonSerie = () => {
+      if (!bs || ajoutSerie) return;
+      const n = aAjouter().length;
+      bs.classList.toggle('suivie', !n);
+      bs.disabled = !n;
+      bs.textContent = n ? t('ihm_serie_ajouter', { n }) : t('ihm_serie_complete');
+    };
+    majBoutonSerie();
+    const gen = genDetail;
     if (bs) bs.addEventListener('click', async () => {
-      if (serieSuivie(p.uuid)) return;
-      bs.disabled = true; bs.classList.add('loading');
-      const cat = await categoriePourSerie(p, bs);
-      if (cat === null) { bs.disabled = false; bs.classList.remove('loading'); bs.textContent = t('ihm_serie_ajouter'); return; }
-      const mac = box().mac;
-      // Pendant l'ajout, l'ajout est le seul ecrivain du travail (voir ajoutEnCours).
-      debutAjout();
+      if (ajoutSerie) { ajoutSerie.arret = true; bs.disabled = true; bs.textContent = t('ihm_serie_arret'); return; }
+      const aFaire = aAjouter();
+      if (!aFaire.length) return;
+      ajoutSerie = { arret: false };
+      bs.classList.add('loading');
+      const finir = () => { ajoutSerie = null; bs.classList.remove('loading'); majBoutonSerie(); };
+      let message = '';
+      let ajoutCommence = false;
       try {
+        const cat = await categoriePourSerie(p, bs);
+        if (cat === null) { finir(); return; }
+        const mac = box().mac;
+        debutAjout(); // l'ajout est le seul ecrivain du travail (voir ajoutEnCours)
+        ajoutCommence = true;
         if (p.uuid) await TelechargerImageSerie(p.uuid, p.image);
         const catUUID = cat === true ? null : cat;
-        const aFaire = eps.filter((e) => { const et = etatUUID(e.uuid); return et !== 'boite' && et !== 'ajout'; });
         // Tout en attente de telechargement d'emblee.
         aFaire.forEach((ep) => majIndicateurEp(ep.uuid, 'attente'));
         // Insertion et persistance par lot, via modifierTravail (ecritures
         // serielles ; la vue et les compteurs suivent a chaque lot).
         const bloques = [];
         let faits = 0;
-        const majBtn = () => { bs.textContent = t('ihm_serie_encours', { i: faits, n: aFaire.length }); };
+        const majBtn = () => { if (!ajoutSerie.arret) bs.textContent = t('ihm_serie_encours', { i: faits, n: aFaire.length }); };
         majBtn();
-        for (let d = 0; d < aFaire.length; d += LOT_TELECHARGEMENT) {
+        for (let d = 0; d < aFaire.length && !ajoutSerie.arret; d += LOT_TELECHARGEMENT) {
           const lot = aFaire.slice(d, d + LOT_TELECHARGEMENT);
+          const echecs = new Set(); // de CE lot : un nouvel essai repart de zero
           // Telechargements du lot en parallele (la partie lente : reseau). Chaque
           // echec est isole : il ne doit jamais interrompre l'ajout des autres.
           await Promise.all(lot.map(async (ep) => {
             majIndicateurEp(ep.uuid, 'load');
-            try {
-              const r = await TelechargerEpisode(ep.uuid, ep.audioSrc, ep.image || p.image);
-              if (!r.ok) { bloques.push({ titre: ep.title, message: r.message }); majIndicateurEp(ep.uuid, 'err'); ep._echec = true; }
-            } catch (e) {
-              bloques.push({ titre: ep.title, message: msgErreur(e) }); majIndicateurEp(ep.uuid, 'err'); ep._echec = true;
-            }
+            let r;
+            try { r = await TelechargerEpisode(ep.uuid, ep.audioSrc, ep.image || p.image); } catch (e) { r = { ok: false, message: e }; }
+            if (!r.ok) { bloques.push({ titre: ep.title, message: msgErreur(r.message) }); majIndicateurEp(ep.uuid, 'err'); echecs.add(ep.uuid); }
             faits++; majBtn();
           }));
           // Insertion des episodes telecharges, puis persistance du lot.
-          const ok = lot.filter((ep) => !ep._echec);
+          const ok = lot.filter((ep) => !echecs.has(ep.uuid));
           if (ok.length) await modifierTravail(mac, (a) => { ok.forEach((ep) => insererEpisode(a, p, ep, catUUID)); });
           ok.forEach((ep) => majIndicateurEp(ep.uuid, 'ajout'));
         }
         await chargerEtats();
-        if (bloques.length) afficheMsgCat(t('ihm_serie_bloques', { n: bloques.length }) + ' : ' + bloques.map((b) => b.titre).join(', '));
-      } catch (e) { afficheMsgCat(msgErreur(e)); }
-      finally { finAjout(); }
+        if (bloques.length) {
+          const noms = bloques.slice(0, 5).map((b) => b.titre).join(', ') + (bloques.length > 5 ? '…' : '');
+          message = t('ihm_serie_bloques', { n: bloques.length }) + ' : ' + noms + '. ' + bloques[0].message;
+        }
+      } catch (e) { message = msgErreur(e); }
+      finally { if (ajoutCommence) finAjout(); }
+      ajoutSerie = null;
+      if (gen !== genDetail) { // l'utilisateur est ailleurs : ne pas lui imposer cette serie
+        if (message) annonce(p.title + ' : ' + message, 'err');
+        return;
+      }
       afficherDetailSerie(p, feed, eps);
+      if (message) afficheMsgCat(message); // APRES le rendu, qui efface la zone
     });
   }
 
@@ -1462,7 +1525,11 @@ export async function monterIHM(app) {
   const tabs = app.querySelectorAll('.tab');
   function show(view) {
     app.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === view));
-    tabs.forEach((tb) => tb.setAttribute('aria-selected', tb.getAttribute('data-view') === view));
+    tabs.forEach((tb) => {
+      const actif = tb.getAttribute('data-view') === view;
+      tb.setAttribute('aria-selected', actif);
+      tb.tabIndex = actif ? 0 : -1; // un seul onglet dans l'ordre de tabulation, fleches entre eux
+    });
     window.scrollTo({ top: 0, behavior: 'auto' });
     // Chargement paresseux du catalogue (nécessite Internet) à la 1re ouverture.
     if (view === 'catalogue' && !catInit) rafraichirCatalogue();
@@ -1473,7 +1540,18 @@ export async function monterIHM(app) {
     // Mes histoires : rechargement a chaque ouverture (liste courte, toujours fraiche).
     if (view === 'histoires') chargerPerso();
   }
-  tabs.forEach((tb) => tb.addEventListener('click', () => show(tb.getAttribute('data-view'))));
+  tabs.forEach((tb, i) => {
+    const vue = tb.getAttribute('data-view');
+    tb.id = 'onglet-' + vue; tb.setAttribute('aria-controls', vue); tb.tabIndex = i ? -1 : 0;
+    q('#' + vue).setAttribute('aria-labelledby', tb.id);
+    tb.addEventListener('click', () => show(vue));
+    tb.addEventListener('keydown', (e) => {
+      const n = tabs.length;
+      const j = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+      if (j === undefined) return;
+      e.preventDefault(); show(tabs[j].getAttribute('data-view')); tabs[j].focus();
+    });
+  });
 
   // ---- Mes histoires (bibliotheque perso) ----
   let persoBusy = false;
@@ -1484,11 +1562,10 @@ export async function monterIHM(app) {
     try { liste = (await ListerHistoiresPerso()) || []; } catch (e) { erreur = msgErreur(e); }
     try { await chargerEtats(); } catch (_) { /* etats de la boite active, best-effort */ }
     renderPerso(liste);
-    if (erreur) { // registre illisible : le dire, plutot qu'une liste vide
-      const p = document.createElement('p'); p.className = 'sync-msg err'; p.textContent = erreur;
-      q('#persoWrap').prepend(p);
-    }
+    if (erreur) msgPerso(erreur); // registre illisible : le dire, plutot qu'une liste vide
   }
+  // Message de la vue "Mes histoires", dans cette vue (#syncMsg est sur un autre onglet).
+  function msgPerso(txt) { const m = q('#persoMsg'); m.hidden = !txt; m.textContent = txt || ''; }
   // Ligne d'etat vis-a-vis de l'arbre : badge d'etat + bouton d'action sur la
   // MEME ligne (meme motif que les episodes du catalogue, .ep-badge/.ep-del...).
   // Non dans l'arbre -> bouton "Ajouter". Sinon badge + retrait / annulation.
@@ -1516,7 +1593,7 @@ export async function monterIHM(app) {
   // Lecteur unique de la vue (cle = uuid) ; audio servi par /biblioaudio.
   const lecteurPerso = creerLecteur({
     carteDe: cartePersoDe, invalider: invaliderPerso,
-    onErreur: () => afficheMsg(t('ihm_player_erreur'), 'err'),
+    onErreur: () => msgPerso(t('ihm_player_erreur')),
   });
   function dateAjoutPerso(s) {
     if (!s) return '';
@@ -1587,7 +1664,12 @@ export async function monterIHM(app) {
     const valider = async (annuler) => {
       if (fini) return; fini = true;
       const val = (inp.value || '').trim();
-      if (!annuler && val && val !== h.titre) { try { await RenommerHistoirePerso(h.uuid, val); } catch (e) { alert(msgErreur(e)); } }
+      if (!annuler && val && val !== h.titre) { 
+        try {
+          await RenommerHistoirePerso(h.uuid, val);
+          await propagerPerso(h.uuid, (n) => { if (n._new) n.title = val; else n._titre = val; });
+        } catch (e) { msgPerso(msgErreur(e)); }
+      }
       await chargerPerso();
     };
     inp.addEventListener('keydown', (e) => {
@@ -1601,18 +1683,19 @@ export async function monterIHM(app) {
     if (persoBusy) return;
     // Etat desactive affiche avec la liste deja en main : la relire ici
     // retardait l'ouverture du selecteur.
+    msgPerso('');
     persoBusy = true; renderPerso(persoListe);
     let erreur = '';
     try {
       lecteurPerso.arreter(); // un re-import ecrit peut-etre le fichier en cours de lecture
-      const r = Array.isArray(chemins) ? await ImporterFichiersDeposes(chemins) : await ImporterHistoirePerso();
+      const r = Array.isArray(chemins) ? await ImporterFichiersDeposes(chemins) : await ImporterHistoirePerso(t('ihm_perso_import_dialogue'));
       erreur = ((r && r.echecs) || []).map((x) => x.nom + ' : ' + msgErreur(x.erreur)).join('\n');
     } catch (e) {
       erreur = msgErreur(e);
     }
     persoBusy = false; persoProgres = '';
     await chargerPerso();
-    if (erreur) alert(t('ihm_perso_import_err') + '\n' + erreur);
+    if (erreur) msgPerso(t('ihm_perso_import_err') + '\n' + erreur);
   }
   // Avancement : sous-titre du bouton d'import, mis a jour en place.
   function texteImport() { return persoProgres || t(persoBusy ? 'ihm_perso_import_attente' : 'ihm_perso_import_sub'); }
@@ -1623,16 +1706,38 @@ export async function monterIHM(app) {
   });
   async function supprimerPerso(h) {
     if (!h || h.referencee) return; // bouton grise ; garde-fou cote backend aussi
+    const ok = await confirmer(racine, {
+      titre: t('ihm_perso_suppr_titre', { nom: h.titre }), texte: t('ihm_perso_suppr_texte'), valider: t('ihm_perso_suppr'),
+    });
+    if (!ok) return;
+    msgPerso('');
     lecteurPerso.arreter(); // le fichier lu ne doit pas etre tenu ouvert (Windows)
-    try { await SupprimerHistoirePerso(h.uuid); } catch (e) { afficheMsg(msgErreur(e), 'err'); }
+    try { await SupprimerHistoirePerso(h.uuid); } catch (e) { msgPerso(msgErreur(e)); }
     await chargerPerso();
   }
   async function illustrerPerso(h) {
     if (!h) return;
     const res = await ouvrirEditeurIllustration({ nom: h.titre, valeur: {}, hote: q('.ihm-root') || app });
     if (!res) return;
-    try { await DefinirIllustrationPerso(h.uuid, res.image); } catch (e) { alert(msgErreur(e)); }
+    try {
+      await DefinirIllustrationPerso(h.uuid, res.image);
+      // Pas encore envoyee (_new) : la publication prendra celle de la bibliotheque.
+      await propagerPerso(h.uuid, (n) => { if (n._new) return false; n._img = res.image; });
+    } catch (e) { msgPerso(msgErreur(e)); }
     await chargerPerso();
+  }
+  // propagerPerso : reporte un changement (titre, illustration) dans l'arbre de
+  // chaque boite qui a deja cette histoire ; sinon la boite gardait l'ancien.
+  async function propagerPerso(uuid, appliquer) {
+    for (const b of boites) {
+      if (!b.mac) continue;
+      await modifierTravail(b.mac, (a) => {
+        let fait = false;
+        const voir = (ns) => { for (const n of ns) { if (Array.isArray(n.child)) voir(n.child); else if (n.uuid === uuid && appliquer(n) !== false) fait = true; } };
+        voir(a);
+        return fait;
+      });
+    }
   }
   // Un audio pousse a la boite exige une illustration : si l'histoire n'en a pas
   // (ni cover ni picto), on en genere une par defaut avant l'ajout a l'arbre.
@@ -1646,7 +1751,7 @@ export async function monterIHM(app) {
   function actionArbrePerso(h, act, anchorEl) {
     if (act === 'arbre-add') return ajouterPersoArbre(h, anchorEl);
     if (act === 'arbre-rem') return retirerPersoArbre(h.uuid).then(chargerPerso);
-    if (act === 'arbre-undo') return annulerSuppression(h.uuid).then(chargerPerso);
+    if (act === 'arbre-undo') return annulerSuppression(h.uuid).then(chargerPerso, (e) => msgPerso(msgErreur(e)));
   }
   // Insere l'histoire perso comme feuille audio DIRECTEMENT sous une categorie
   // choisie (comme le catalogue demande sa categorie). Le media est deja en
@@ -1654,12 +1759,12 @@ export async function monterIHM(app) {
   async function ajouterPersoArbre(h, anchorEl) {
     if (!h) return;
     const mac = box().mac; if (!mac) return;
-    const cats = await categoriesBoite(mac);
-    if (!cats.length) return;
+    let cats;
+    try { cats = await categoriesBoite(mac); } catch (e) { msgPerso(msgErreur(e)); return; }
     const catUUID = await choisirCategorie(cats, anchorEl);
     if (!catUUID) return; // annule
     await assurerIllustrationPerso(h);
-    const fait = await modifierTravail(mac, (a) => {
+    const fait = await editer(mac, (a) => {
       const cat = a.find((c) => c.uuid === catUUID);
       if (!cat) return false;
       if (!Array.isArray(cat.child)) cat.child = [];
@@ -1674,7 +1779,7 @@ export async function monterIHM(app) {
   // _new -> retrait immediat ; deja sur la boite -> marquee _rem (a supprimer).
   async function retirerPersoArbre(uuid) {
     const mac = box().mac; if (!mac) return false;
-    return modifierTravail(mac, (a) => {
+    return editer(mac, (a) => {
       let fait = false;
       for (let ci = 0; ci < a.length && !fait; ci++) {
         const cat = a[ci];
@@ -1749,7 +1854,9 @@ export async function monterIHM(app) {
       await PublierEditions(b.mac);
       majProgres(t('ihm_sync_done'), 100);
       btn.textContent = t('ihm_boite_sync_done');
-      afficheMsg(t('ihm_sync_done'), 'ok');
+      let reste = false;
+      try { reste = await EffacementsEnAttente(b.mac); } catch (_) { /* simple information */ }
+      afficheMsg(t(reste ? 'ihm_sync_menage' : 'ihm_sync_done'), reste ? 'err' : 'ok');
       arbreMac = null; chargerArbre(true); // le travail est soldé : on recharge l'arbre publié
       rechargerStockageRegistre(b); // jauge : espace releve en fin de publication
       await rafraichirEtats(); // maj tags catalogue/perso ("A synchroniser" -> "Sur la boite")
@@ -1778,7 +1885,7 @@ export async function monterIHM(app) {
     if (!el) return;
     ev.preventDefault(); ev.stopPropagation();
     if (!catDetail.hidden && catDetail.contains(el)) afficheMsgCat(t('ihm_sync_verrou'));
-    else alert(t('ihm_sync_verrou'));
+    else annonce(t('ihm_sync_verrou'));
   }, true);
 
   // ---- Options de la boîte : Wi-Fi station (sta_wifi.json). ----
@@ -1799,12 +1906,13 @@ export async function monterIHM(app) {
     q('#wifiSsid').focus();
   }
   function fermerWifi() { wifiModal.hidden = true; }
+  gererFenetre(wifiModal, () => { if (!q('#wifiCancel').disabled) fermerWifi(); });
   const radiosBtn = q('#radiosBtn');
   if (radiosBtn) radiosBtn.addEventListener('click', () => { if (vueArbre.ajouterRadios) vueArbre.ajouterRadios(radiosBtn); });
   const optWifiBtn = q('#optWifi');
   if (optWifiBtn) optWifiBtn.addEventListener('click', ouvrirWifi);
   q('#wifiCancel').addEventListener('click', fermerWifi);
-  wifiModal.addEventListener('mousedown', (e) => { if (e.target === wifiModal) fermerWifi(); });
+  wifiModal.addEventListener('mousedown', (e) => { if (e.target === wifiModal && !q('#wifiCancel').disabled) fermerWifi(); });
   q('#wifiSave').addEventListener('click', async function () {
     const b = box(); if (!b || !b.mac) return;
     const ssid = q('#wifiSsid').value.trim();
@@ -1843,51 +1951,84 @@ export async function monterIHM(app) {
     horMsgEl.hidden = !txt;
   }
   // Double slider pour une ligne jour. Renvoie une fonction lire() -> {debutMin, finMin}.
-  function brancherDoubleSlider(row) {
+  // Le curseur va de 5 en 5 jusqu'a 24:00, lu 23:59. Les valeurs de la boite sont
+  // gardees telles quelles tant qu'on ne deplace pas LEUR poignee : le pas de 5
+  // changeait 23:59 en 23:55, et 7:03 en 7:05, a chaque enregistrement.
+  function brancherDoubleSlider(row, p) {
     const lo = row.querySelector('.ds-lo');
     const hi = row.querySelector('.ds-hi');
     const fill = row.querySelector('.ds-fill');
     const val = row.querySelector('.hor-val');
+    let a = p.debutMin | 0, b = p.finMin | 0;
     const maj = () => {
-      let a = +lo.value, b = +hi.value;
-      if (a > b) { if (document.activeElement === lo) b = a, hi.value = b; else a = b, lo.value = a; }
       lo.style.zIndex = a >= HOR_MAX - 1 ? 5 : 3; // rester attrapable au bord droit
       const pa = (a / HOR_MAX) * 100, pb = (b / HOR_MAX) * 100;
       fill.style.left = pa + '%';
       fill.style.width = (pb - pa) + '%';
+      lo.setAttribute('aria-valuetext', fmtHM(a)); hi.setAttribute('aria-valuetext', fmtHM(b));
       val.textContent = (b <= a) ? t('ihm_hor_desactive') : (fmtHM(a) + ' - ' + fmtHM(b));
     };
-    lo.addEventListener('input', maj);
-    hi.addEventListener('input', maj);
+    lo.addEventListener('input', () => { a = Math.min(+lo.value, HOR_MAX); if (a > b) { b = a; hi.value = lo.value; } maj(); });
+    hi.addEventListener('input', () => { b = Math.min(+hi.value, HOR_MAX); if (a > b) { a = b; lo.value = hi.value; } maj(); });
     maj();
-    return () => ({ debutMin: +lo.value, finMin: +hi.value });
+    return () => ({ debutMin: a, finMin: b });
   }
   let horLire = []; // lecteurs par ligne, dans l'ordre HOR_JOURS
+  const CURSEUR_MAX = HOR_MAX + 1; // 24:00, multiple du pas
+  const surCurseur = (m) => (m >= HOR_MAX ? CURSEUR_MAX : m | 0);
   function construireHoraires(hor) {
-    const jours = (hor && hor.jours) || [];
+    const jours = hor.jours || [];
     horBody.innerHTML = HOR_JOURS.map(([idx, cle]) => {
-      const p = jours[idx] || { debutMin: 6 * 60, finMin: 20 * 60 };
+      const p = jours[idx] || { debutMin: 0, finMin: 0 };
+      const nom = (k) => ' aria-label="' + escAttr(t('ihm_hor_' + cle) + ', ' + t(k)) + '"';
       return '<div class="hor-row" data-idx="' + idx + '">'
         + '<span class="hor-nom">' + esc(t('ihm_hor_' + cle)) + '</span>'
         + '<div class="dslider">'
         + '<div class="ds-track"></div><div class="ds-fill"></div>'
-        + '<input type="range" class="ds-lo" min="0" max="' + HOR_MAX + '" step="5" value="' + (p.debutMin | 0) + '">'
-        + '<input type="range" class="ds-hi" min="0" max="' + HOR_MAX + '" step="5" value="' + (p.finMin | 0) + '">'
+        + '<input type="range" class="ds-lo"' + nom('ihm_hor_debut') + ' min="0" max="' + CURSEUR_MAX + '" step="5" value="' + surCurseur(p.debutMin) + '">'
+        + '<input type="range" class="ds-hi"' + nom('ihm_hor_fin') + ' min="0" max="' + CURSEUR_MAX + '" step="5" value="' + surCurseur(p.finMin) + '">'
         + '</div><span class="hor-val"></span></div>';
     }).join('');
     horLire = HOR_JOURS.map(([idx], i) => {
       const row = horBody.querySelectorAll('.hor-row')[i];
-      return { idx, lire: brancherDoubleSlider(row) };
+      return { idx, lire: brancherDoubleSlider(row, jours[idx] || { debutMin: 0, finMin: 0 }) };
     });
   }
   function ouvrirHoraires() {
     const b = box(); if (!b || !b.mac) return;
-    horMsg('', '');
-    construireHoraires(b.horaires);
-    q('#horNePasCouper').checked = !!(b.horaires && b.horaires.nePasCouper);
     horModal.hidden = false;
+    q('#horCancel').focus();
+    lireHorairesFenetre(b);
   }
-  function fermerHoraires() { horModal.hidden = true; }
+  function fermerHoraires() { genHoraires++; horModal.hidden = true; }
+  // Les plages sont relues sur la boite a CHAQUE ouverture. Sans lecture reussie,
+  // rien n'est affiche ni enregistrable : des valeurs inventees ecraseraient les
+  // vraies.
+  let genHoraires = 0;
+  async function lireHorairesFenetre(b) {
+    const gen = ++genHoraires;
+    const save = q('#horSave'), coupe = q('#horNePasCouper');
+    save.disabled = true; coupe.disabled = true;
+    horBody.innerHTML = ''; horLire = [];
+    horMsg(t('ihm_hor_lecture'), '');
+    let h = null, err = '';
+    pausePoll(); // la sonde tiendrait la connexion
+    try { h = await LireHoraires(b.mac); } catch (e) { err = msgErreur(e); }
+    resumePoll();
+    if (gen !== genHoraires) return; // fenetre fermee ou rouverte
+    if (!h || !h.jours) {
+      horMsg(err || t('err_horaires_lecture'), 'err');
+      horBody.innerHTML = '<button class="opt-btn" type="button" data-relire>' + esc(t('ihm_cat_retry')) + '</button>';
+      horBody.querySelector('[data-relire]').addEventListener('click', () => lireHorairesFenetre(b));
+      return;
+    }
+    b.horaires = h;
+    horMsg('', '');
+    construireHoraires(h);
+    coupe.checked = !!h.nePasCouper;
+    save.disabled = false; coupe.disabled = false;
+  }
+  gererFenetre(horModal, () => { if (!q('#horCancel').disabled) fermerHoraires(); });
   // Lecture des plages au passage deconnecte -> connecte (pas a chaque sonde).
   async function chargerHorairesBoite(b) {
     try { const h = await LireHoraires(b.mac); if (h) b.horaires = h; } catch (_) { /* reessaie au prochain passage */ }
@@ -1961,6 +2102,11 @@ export async function monterIHM(app) {
   // seulement. Confirmation forte (facon GitHub) : il faut taper le mot exact
   // ("RESTAURER" ou "SUPPRIMER") pour activer le bouton de validation.
   const restaurerBtn = q('#restaurerBtn');
+  // Echap annule la confirmation ou ferme le resultat, jamais une restauration en cours.
+  gererFenetre(q('#retraitModal'), () => {
+    if (!q('#retraitActions').hidden) q('#retraitAnnuler').click();
+    else if (!q('#retraitFin').hidden) q('#retraitFermer').click();
+  });
   function msgRetrait(txt, type) {
     const m = q('#restaurerMsg'); if (!m) return;
     m.hidden = !txt; m.className = 'sync-msg' + (type ? ' ' + type : ''); m.textContent = txt || '';
@@ -2000,7 +2146,7 @@ export async function monterIHM(app) {
       };
       const valider = () => { if (!ok.disabled) clore(true); };
       const annuler = () => clore(false);
-      const clavier = (e) => { if (e.key === 'Enter') valider(); else if (e.key === 'Escape') annuler(); };
+      const clavier = (e) => { if (e.key === 'Enter') valider(); };
       saisie.addEventListener('input', verifier); saisie.addEventListener('keydown', clavier);
       ok.addEventListener('click', valider); ann.addEventListener('click', annuler);
     });
@@ -2057,9 +2203,9 @@ export async function monterIHM(app) {
   const optHorBtn = q('#optHoraires');
   if (optHorBtn) optHorBtn.addEventListener('click', ouvrirHoraires);
   q('#horCancel').addEventListener('click', fermerHoraires);
-  horModal.addEventListener('mousedown', (e) => { if (e.target === horModal) fermerHoraires(); });
+  horModal.addEventListener('mousedown', (e) => { if (e.target === horModal && !q('#horCancel').disabled) fermerHoraires(); });
   q('#horSave').addEventListener('click', async function () {
-    const b = box(); if (!b || !b.mac) return;
+    const b = box(); if (!b || !b.mac || horLire.length !== 7) return;
     const jours = new Array(7).fill(null).map(() => ({ debutMin: 0, finMin: 0 }));
     horLire.forEach((r) => { jours[r.idx] = r.lire(); });
     const h = { jours, nePasCouper: q('#horNePasCouper').checked };
@@ -2115,7 +2261,17 @@ export async function monterIHM(app) {
   // la boite n'a pas commence ; une fois lancee, on force l'aller jusqu'au bout.
   const peutFermer = () => !decModal || decModal.estAnnulable();
   modal.addEventListener('click', (e) => { if (e.target === modal && peutFermer()) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden && peutFermer()) closeModal(); });
+  gererFenetre(modal, () => { if (peutFermer()) closeModal(); });
+
+  // Fermeture demandee pendant une ecriture sur la boite (retenue par le Go).
+  let demandeFermeture = false;
+  EventsOn('app:fermeture', async () => {
+    if (demandeFermeture) return;
+    demandeFermeture = true;
+    const ok = await confirmer(racine, { titre: t('ihm_quitter_titre'), texte: t('ihm_quitter_texte'), valider: t('ihm_quitter_ok') });
+    demandeFermeture = false;
+    if (ok) Quitter();
+  });
 
   // ---- Sonde de connexion (lecture seule) ----
   // Interroge périodiquement la boîte en AP ; met à jour l'indicateur de
