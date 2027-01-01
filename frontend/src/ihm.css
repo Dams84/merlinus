@@ -465,6 +465,17 @@
 #wifiModal .inner,#retraitModal .inner,.modal-back.confirmation .inner{background:var(--panel);border:1px solid var(--border);border-radius:20px;
   padding:24px 22px;box-shadow:var(--shadow-lg)}
 .confirmation h3{overflow-wrap:anywhere}
+.resume-corps{max-height:min(52vh,420px);overflow-y:auto;margin:10px 0 14px;display:flex;flex-direction:column;gap:14px}
+.resume-bloc h4{display:flex;justify-content:space-between;gap:12px;margin:0 0 6px;font-family:"Quicksand";font-weight:700;font-size:15px;color:var(--text)}
+.resume-bloc.add h4{color:var(--ok)} .resume-bloc.rem h4{color:var(--danger)}
+.resume-bloc ul{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:12px;background:var(--card);max-height:170px;overflow-y:auto}
+.resume-bloc li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 12px;font-size:14px;color:var(--text);overflow-wrap:anywhere}
+.resume-bloc li + li{border-top:1px solid var(--border)}
+.resume-bloc small{flex:0 1 auto;max-width:45%;text-align:right;color:var(--muted);font-size:12.5px}
+.resume-envoi{display:flex;gap:10px;margin:0 0 16px}
+.resume-envoi div{flex:1;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.resume-envoi dt{font-size:12.5px;color:var(--muted)} .resume-envoi dd{margin:2px 0 0;font-weight:700;font-size:14.5px;color:var(--text)}
+#syncStop{margin-top:10px;text-align:center} #syncStop[hidden]{display:none}
 .confirmation .sub{margin:0 0 16px;color:var(--muted);line-height:1.55}
 #wifiModal h3,#retraitModal h3,.modal-back.confirmation h3{margin:0 0 6px;font-family:"Quicksand";font-weight:700;font-size:19px;color:var(--text)}
 #wifiModal .sub,#retraitModal .sub{margin:0 0 16px;color:var(--muted)}

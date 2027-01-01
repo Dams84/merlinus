@@ -10,6 +10,10 @@ export function ArbreTravail(arg1) {
   return window['go']['app']['App']['ArbreTravail'](arg1);
 }
 
+export function ArreterSynchro() {
+  return window['go']['app']['App']['ArreterSynchro']();
+}
+
 export function ArreterVeille() {
   return window['go']['app']['App']['ArreterVeille']();
 }
@@ -168,6 +172,10 @@ export function RestaurerBoite(arg1) {
 
 export function RetablirAjouts(arg1) {
   return window['go']['app']['App']['RetablirAjouts'](arg1);
+}
+
+export function ResumerSynchro(arg1) {
+  return window['go']['app']['App']['ResumerSynchro'](arg1);
 }
 
 export function RetirerBoite(arg1) {
