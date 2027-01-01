@@ -983,11 +983,15 @@ func choisirPlaylist(lire func(string) ([]byte, error), existe func(string) (boo
 // nouveaux (et les .aac que la boite a perdus), puis publie l'arbre complet :
 // pl_enc.bin, adoption par check_playlist.cmd, puis menage des seuls noeuds
 // retires (menageboite.go ; pas de clean_sd.cmd, BUGS.md B2). En l'absence
-// d'editions, elle republie l'arbre a l'identique.
-func (a *App) PublierEditions(mac string) error {
+// d'editions, elle republie l'arbre a l'identique. Ce que l'app officielle a
+// change entre-temps est d'abord fusionne (fusion.go).
+func (a *App) PublierEditions(mac string) error { return a.publier(mac, false) }
+
+// publier : retablir = true remet aussi les ajouts perdus sans edition en attente.
+func (a *App) publier(mac string, retablir bool) error {
 	debut := time.Now()
 	log.Printf("publication %s : debut", mac)
-	err := a.connecterPourEcrire(mac, func(c *device.Client) error { return a.publierEditions(c, mac) })
+	err := a.connecterPourEcrire(mac, func(c *device.Client) error { return a.publierArbre(c, mac, retablir) })
 	if err != nil {
 		log.Printf("publication %s : echec apres %s : %v", mac, time.Since(debut).Round(time.Second), err)
 	} else {
@@ -996,7 +1000,7 @@ func (a *App) PublierEditions(mac string) error {
 	return err
 }
 
-func (a *App) publierEditions(c *device.Client, mac string) error {
+func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 
 	// Relire l'arbre reel (anti-wipe + champs authentiques : favorite/webradio/add_time).
 	a.emitProgres("prog_lecture_boite", 0)
@@ -1020,7 +1024,11 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	if err != nil {
 		return err // surtout pas "aucune edition" : elles seraient perdues
 	}
-	prep, err := preparerArbre(reel, travailJSON)
+	aPublier, fus, err := fusionnerAvecBoite(mac, travailJSON, reel, retablir)
+	if err != nil {
+		return err
+	}
+	prep, err := preparerArbre(reel, aPublier)
 	if err != nil {
 		return err
 	}
@@ -1126,6 +1134,9 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 		present, _, err := c.IsFileExist(nom, nil)
 		if err != nil {
 			log.Printf("publication %s : verification des medias interrompue (%v)", mac, err)
+			if len(fus.retablies) > 0 {
+				return errIHM("err_envoi_echoue") // elles reviendraient muettes
+			}
 			break
 		}
 		if present {
@@ -1306,6 +1317,9 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	retires := retirerMedias(c, mac, aEffacer)
 	noterEffacements(mac, slices.DeleteFunc(aEffacer, func(nom string) bool { return retires[nom] }))
 	a.noterStockage(c, mac) // apres le menage, avant EndSync (la boite quitte l'AP)
+	if fus.change {
+		a.releverContenu(c, mac, publie)
+	}
 	_ = c.EndSync()
 
 	// Succes : l'arbre local reflete la boite ; on solde les editions.
@@ -1340,6 +1354,7 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 		log.Printf("publication %s : travail modifie pendant la synchronisation, conserve pour la prochaine", mac)
 	}
 	a.marquerSync(mac) // date de derniere synchro (pour l'accueil)
+	a.emit(evtSyncBilan, fus.bilan(aReparer))
 	return nil
 }
 
