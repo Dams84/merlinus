@@ -10,7 +10,7 @@
 import './ihm.css';
 import iconeUrl from './assets/merlinus.svg';
 import { t, plur, lang } from './i18n.js';
-import { barreStockage, esc, escAttr, imgCat, icone, PAL, msgErreur } from './composants.js';
+import { barreStockage, esc, escAttr, imgCat, icone, PAL, msgErreur, urlImageBoite, renouvelerImagesBoite } from './composants.js';
 import { fmtOctets, fmtDuree } from './format.js';
 import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
@@ -405,7 +405,7 @@ export async function monterIHM(app) {
       const pct = !e.duree_s ? 0 : entier ? 100 : Math.min(100, Math.round(100 * e.minutes * 60 / e.duree_s));
       const ecoute = e.minutes ? plur(e.minutes, 'ihm_ecoutes_min_un', 'ihm_ecoutes_min_n') : t('ihm_ecoutes_moins1');
       h += '<li class="ec-ligne">'
-        + '<img src="boiteimg/' + encodeURIComponent(b.mac) + '/' + encodeURIComponent(e.uuid) + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'
+        + '<img src="' + escAttr(urlImageBoite(b.mac, e.uuid)) + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'
         + '<div class="ec-txt"><b>' + esc(e.titre || '-') + '</b><span>' + esc(e.serie || '') + '</span></div>'
         + '<div class="ec-prog"><div class="ec-chiffres"><span>' + ecoute + '</span>'
         + (dureeMin ? '<span>' + t('ihm_ecoutes_sur', { n: dureeMin }) + '</span>' : '') + '</div>'
@@ -445,7 +445,7 @@ export async function monterIHM(app) {
       catInit = true; // evite un rechargement de la liste qui masquerait le detail
       show('catalogue');
       const p = { id: s.srcId, uuid: s.uuid, title: s.title, artist: '', src: s.src,
-        image: s.img || ('boiteimg/' + encodeURIComponent(box().mac) + '/' + encodeURIComponent(s.uuid)) };
+        image: s.img || urlImageBoite(box().mac, s.uuid) };
       await ouvrirSerie(p);
       return;
     }
@@ -670,7 +670,7 @@ export async function monterIHM(app) {
     } else {
       host.innerHTML = '<div class="grid home">' + acc.map((s, i) => {
         // Illustration haute resolution du web si connue ; sinon la version boite (128).
-        const ill = s.img || ('boiteimg/' + encodeURIComponent(b.mac) + '/' + encodeURIComponent(s.uuid));
+        const ill = s.img || urlImageBoite(b.mac, s.uuid);
         return '<article class="card mini-card" tabindex="0" data-acc="' + i + '">'
           + '<div class="thumb sq" style="background:' + GRADS[i % GRADS.length] + '"><img loading="lazy" decoding="async" src="' + escAttr(imgCat(ill)) + '" alt="" onerror="this.remove()"></div>'
           + '<div class="body"><h3>' + esc(s.title) + '</h3>'
@@ -1040,7 +1040,7 @@ export async function monterIHM(app) {
       const mac = box().mac;
       const items = cats.length ? cats.map((c) => {
         // Illustration locale (dataURL) en priorite, sinon l'image de la boite.
-        const ill = c.img || ('boiteimg/' + encodeURIComponent(mac) + '/' + encodeURIComponent(c.uuid));
+        const ill = c.img || urlImageBoite(mac, c.uuid);
         return '<button class="catpop-item" data-uuid="' + escAttr(c.uuid) + '">'
           + '<span class="catpop-ill" style="' + escAttr('background-image:url("' + imgCat(ill) + '")') + '"></span>'
           + '<span class="catpop-nom">' + esc(c.title) + '</span></button>';
@@ -1725,8 +1725,9 @@ export async function monterIHM(app) {
     if (!res) return;
     try {
       await DefinirIllustrationPerso(h.uuid, res.image);
-      // Pas encore envoyee (_new) : la publication prendra celle de la bibliotheque.
-      await propagerPerso(h.uuid, (n) => { if (n._new) return false; n._img = res.image; });
+      // Pas encore envoyee (_new) et sans image choisie dans l'arbre : la
+      // publication prendra celle de la bibliotheque.
+      await propagerPerso(h.uuid, (n) => { if (n._new && !n._img) return false; n._img = res.image; delete n._gen; });
     } catch (e) { msgPerso(msgErreur(e)); }
     await chargerPerso();
   }
@@ -1866,6 +1867,7 @@ export async function monterIHM(app) {
     const offBilan = EventsOn('sync:bilan', (m) => { bilan = m; });
     try {
       await (retablir ? RetablirAjouts : PublierEditions)(b.mac);
+      renouvelerImagesBoite(); // celles qui viennent d'etre remplacees sur la boite
       majProgres(t('ihm_sync_done'), 100);
       btn.textContent = t('ihm_boite_sync_done');
       let reste = false;
