@@ -1,5 +1,6 @@
-# Instructions projet locales - non publiees
-CLAUDE.md
+# Instructions locales - non publiees (CLAUDE.md, lui, est versionne)
+CLAUDE.local.md
+.claude-worktrees/
 
 # Secrets - jamais commites
 .env
