@@ -28,7 +28,7 @@ export function icone(nom, cls) {
 export function imgCat(url, hd = true) {
   if (!url) return '';
   if (/^https?:\/\//i.test(url)) return 'catimg?u=' + encodeURIComponent(hd ? imgHD(url) : url);
-  if (/^boiteimg\/[A-Za-z0-9%._-]+\/[A-Za-z0-9%._-]+$/.test(url)) return url;
+  if (/^boiteimg\/[A-Za-z0-9%._-]+\/[A-Za-z0-9%._-]+(\?v=\d+)?$/.test(url)) return url;
   if (/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/i.test(url)) return url;
   return '';
 }
@@ -86,3 +86,10 @@ export function msgErreur(e) {
     return t(o.cle, p);
   } catch (_) { return s; }
 }
+
+// urlImageBoite : illustration d'un noeud de la boite (servie par Go, gardee une
+// heure par le navigateur). La version change au demarrage et apres une synchro :
+// sans elle, l'ancienne image reapparaissait apres un changement.
+let versionImages = Date.now();
+export function urlImageBoite(mac, uuid) { return 'boiteimg/' + encodeURIComponent(mac) + '/' + encodeURIComponent(uuid) + '?v=' + versionImages; }
+export function renouvelerImagesBoite() { versionImages = Date.now(); }

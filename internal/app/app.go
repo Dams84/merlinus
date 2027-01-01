@@ -1087,8 +1087,8 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 	// partirait muette sur la boite.
 	histoires := playlist.Histoires(publie)
 	for _, u := range nouveaux {
-		if couverts[u] {
-			continue
+		if couverts[u] && !histoires[u] {
+			continue // serie, categorie, station : rien d'autre que l'image
 		}
 		if histoires[u] && library.ExtensionAudio(u) == "" {
 			return errIHM("err_audio_introuvable", "nom", nomNoeud(u))
@@ -1098,13 +1098,15 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 			if e != nil {
 				return errIHM("err_audio_introuvable", "nom", nomNoeud(u))
 			}
+			envois = append(envois, envoi{nom: u + "." + ext, source: library.CheminAudio(u, ext), taille: ta, histoire: true})
+			if couverts[u] {
+				continue // image choisie dans l'arbre : deja dans les envois
+			}
 			tj, e := store.Size(library.CheminIllustration(u))
 			if e != nil {
 				return errIHM("err_illustration_introuvable", "nom", nomNoeud(u))
 			}
-			envois = append(envois,
-				envoi{nom: u + "." + ext, source: library.CheminAudio(u, ext), taille: ta, histoire: true},
-				envoi{nom: u + ".jpg", source: library.CheminIllustration(u), taille: tj, cacheImg: u})
+			envois = append(envois, envoi{nom: u + ".jpg", source: library.CheminIllustration(u), taille: tj, cacheImg: u})
 		} else if tj, e := store.Size(library.CheminIllustration(u)); e == nil {
 			envois = append(envois, envoi{nom: u + ".jpg", source: library.CheminIllustration(u), taille: tj, cacheImg: u})
 		} else {
@@ -1130,6 +1132,11 @@ func (a *App) publierEditions(c *device.Client, mac string) error {
 			continue
 		}
 		source := library.DirBibliotheque + "/" + nom
+		// Image : la derniere envoyee a CETTE boite (choisie dans l'arbre) avant
+		// celle d'origine, restee en bibliotheque.
+		if u, estImage := strings.CutSuffix(nom, ".jpg"); estImage && store.Has(cheminAffichage(mac, u)) {
+			source = cheminAffichage(mac, u)
+		}
 		ta, e := store.Size(source)
 		if e != nil {
 			continue

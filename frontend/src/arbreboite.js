@@ -8,7 +8,7 @@
 import { t, plur } from './i18n.js';
 import { genererIllustration, ICONE_DEFAUT, COULEUR_DEFAUT } from './illustration-cat.js';
 import { ouvrirEditeurIllustration } from './editeur-illustration.js';
-import { esc, escAttr, icone, PAL, msgErreur } from './composants.js';
+import { esc, escAttr, icone, PAL, msgErreur, urlImageBoite } from './composants.js';
 import { reduireImage } from './reduire-image.js';
 import { fmtOctets } from './format.js';
 import { RadiosDisponibles } from '../wailsjs/go/app/App';
@@ -139,11 +139,11 @@ export function creerVueArbre(opts) {
 
   // illustration : dégradé + initiale en fond, recouverts par l'image si dispo
   // (upload local _img, sinon image de la boîte en cache via boiteimg/<uuid>).
-  // Pour les catégories (editable), l'illustration est cliquable et accepte le
-  // dépôt d'un fichier image.
+  // editable (catégories, séries et histoires, sauf stations radio et éléments à
+  // retirer) : l'illustration est cliquable et accepte le dépôt d'un fichier image.
   function illustration(node, type, path, editable) {
     const uuid = node.uuid || '';
-    const src = node._img || (uuid && macBoite && !imagesEchec.has(uuid) ? 'boiteimg/' + encodeURIComponent(macBoite) + '/' + encodeURIComponent(uuid) : '');
+    const src = node._img || (uuid && macBoite && !imagesEchec.has(uuid) ? urlImageBoite(macBoite, uuid) : '');
     // eager + decoding sync : l'arbre se re-rend en entier a chaque toggle ; en
     // lazy, l'image recreee se recharge avec un micro-delai pendant lequel le fond
     // (degrade + initiale) reapparait (scintillement). Les categories sont peu
@@ -296,7 +296,7 @@ export function creerVueArbre(opts) {
         + '<div class="bt-row bt-clic" data-act="toggle" data-path="' + path + '" role="button" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') + '">'
           + grip
           + '<span class="bt-chev" aria-hidden="true">▸</span>'
-          + illustration(node, type, path, level === 1)
+          + illustration(node, type, path, level === 1 || !rem)
           + milieu
         + '</div>'
         + (open ? '<div class="bt-children">' + enfants + '</div>' : '')
@@ -310,7 +310,7 @@ export function creerVueArbre(opts) {
     return '<div class="bt-node bt-hist' + (rem ? ' rem' : '') + '"' + dndH + '>'
       + '<div class="bt-row">'
         + gripH
-        + illustration(node, 'hist', path, false)
+        + illustration(node, 'hist', path, !rem)
         + '<span class="bt-nom">' + esc(titre(node)) + '</span>'
         + etoileFav(node.uuid)
         + (node._new ? '<span class="bt-badge neuf">' + t('ihm_arbre_neuf') + '</span>' : '')
@@ -545,7 +545,7 @@ export function creerVueArbre(opts) {
       }
       return;
     }
-    // Dépôt d'un fichier image sur une illustration de catégorie.
+    // Dépôt d'un fichier image sur une illustration modifiable.
     if (e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') > -1) {
       const ill = e.target.closest('.bt-ill.editable');
       host.querySelectorAll('.bt-ill.dropimg').forEach((n) => { if (n !== ill) n.classList.remove('dropimg'); });
@@ -568,7 +568,7 @@ export function creerVueArbre(opts) {
       drag = null; dropCible = null; render();
       return;
     }
-    // Fichier image déposé sur une illustration de catégorie.
+    // Fichier image déposé sur une illustration modifiable.
     const ill = e.target.closest('.bt-ill.editable[data-path]');
     if (ill && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
       e.preventDefault();
