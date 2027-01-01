@@ -28,9 +28,26 @@ func tailleSynchsafe(b []byte) int {
 	return int(b[0]&0x7f)<<21 | int(b[1]&0x7f)<<14 | int(b[2]&0x7f)<<7 | int(b[3]&0x7f)
 }
 
-func tagsID3(data []byte) (string, []byte) {
+func tagsID3(data []byte) (titre string, cover []byte) {
+	parcourirID3(data, func(id string, corps []byte) {
+		switch id {
+		case "TIT2":
+			if titre == "" {
+				titre = decoderTexteID3(corps)
+			}
+		case "APIC":
+			if cover == nil {
+				cover = imageAPIC(corps)
+			}
+		}
+	})
+	return titre, cover
+}
+
+// parcourirID3 appelle voir pour chaque cadre du tag ID3v2, dans l'ordre.
+func parcourirID3(data []byte, voir func(id string, corps []byte)) {
 	if len(data) < 10 || !bytes.Equal(data[0:3], []byte("ID3")) {
-		return "", nil
+		return
 	}
 	majeur := data[3] // 2.majeur.x (3 ou 4 en pratique)
 	// v2.2 a un format de cadre different (en-tete 6 octets, ID 3 octets) : on
@@ -38,15 +55,13 @@ func tagsID3(data []byte) (string, []byte) {
 	// etendu (0x40) et unsynchronisation (0x80, decalage de toutes les tailles)
 	// ne sont pas geres. Best-effort honnete : mieux vaut rien qu'un tag faux.
 	if majeur < 3 || data[5]&0xC0 != 0 {
-		return "", nil
+		return
 	}
 	tailleTag := tailleSynchsafe(data[6:10])
 	fin := 10 + tailleTag
 	if fin > len(data) {
 		fin = len(data)
 	}
-	var titre string
-	var cover []byte
 	p := 10
 	for p+10 <= fin {
 		id := string(data[p : p+4])
@@ -64,20 +79,9 @@ func tagsID3(data []byte) (string, []byte) {
 		if taille <= 0 || corpsFin > fin {
 			break
 		}
-		corps := data[corpsDeb:corpsFin]
-		switch id {
-		case "TIT2":
-			if titre == "" {
-				titre = decoderTexteID3(corps)
-			}
-		case "APIC":
-			if cover == nil {
-				cover = imageAPIC(corps)
-			}
-		}
+		voir(id, data[corpsDeb:corpsFin])
 		p = corpsFin
 	}
-	return titre, cover
 }
 
 // decoderTexteID3 decode un cadre texte : 1er octet = encodage, puis la chaine.
