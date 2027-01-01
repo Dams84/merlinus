@@ -583,3 +583,57 @@ func TestPurgerEcoutes(t *testing.T) {
 		t.Fatalf("PurgerEcoutes : %v", err)
 	}
 }
+
+// Le delai suit l'avancement : une boite lente a acquitter un envoi n'est pas
+// declaree perdue au bout du seul delai d'une commande.
+func TestUploadFileBoiteLente(t *testing.T) {
+	data := bytes.Repeat([]byte("z"), 20000)
+	addr, attendre := serveurEcriture(t, func(conn net.Conn) {
+		_, _, _ = lireTrame(conn)
+		repondre(t, conn, protocol.OpUploadFile, []byte{0})
+		time.Sleep(400 * time.Millisecond)
+		if _, err := io.ReadFull(conn, make([]byte, len(data))); err != nil {
+			t.Errorf("flux : %v", err)
+			return
+		}
+		repondre(t, conn, protocol.OpUploadFile, []byte{1})
+	})
+	c := connecter(t, addr)
+	defer c.Close()
+	c.SetTimeout(100 * time.Millisecond)
+	if err := c.UploadFile("abcd.mp3", data, nil); err != nil {
+		t.Errorf("envoi lent : %v", err)
+	}
+	attendre()
+}
+
+// Apres une coupure, le client se reconnecte, mais jamais a une AUTRE boite.
+func TestReconnexionRefuseAutreBoite(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for id := byte(1); ; id++ { // chaque connexion : une boite differente
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _, _ = lireTrame(conn)
+			repondre(t, conn, protocol.OpMAC, []byte{2, 0, 0, 0, 0, id})
+			conn.Close()
+		}
+	}()
+	c := connecter(t, ln.Addr().String())
+	defer c.Close()
+	if _, err := c.MAC(); err != nil {
+		t.Fatal(err)
+	}
+	if c.Ping() == nil || !c.Rompue() {
+		t.Fatal("coupure non vue")
+	}
+	if err := c.Ping(); err == nil || !strings.Contains(err.Error(), "plus la meme") {
+		t.Errorf("reconnexion a une autre boite : %v", err)
+	}
+}

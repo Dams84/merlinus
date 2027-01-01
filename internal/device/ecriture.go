@@ -108,16 +108,18 @@ func (c *Client) uploadBrut(name string, data []byte, progress func(sent, total 
 	}
 
 	// Flux brut : exactement len(data) octets, sans trame ni CRC.
-	c.conn.SetDeadline(time.Now().Add(c.timeout + time.Duration(len(data)/50000)*time.Second))
+	// Le delai porte sur chaque bloc, pas sur le fichier : un Wi-Fi lent mais qui
+	// avance n'est jamais coupe, seul un vrai blocage l'est.
 	const bloc = 102400
 	for sent := 0; sent < len(data); {
 		fin := sent + bloc
 		if fin > len(data) {
 			fin = len(data)
 		}
+		c.conn.SetDeadline(time.Now().Add(max(c.timeout, delaiBloc)))
 		n, err := c.conn.Write(data[sent:fin])
 		if err != nil {
-			return fmt.Errorf("flux %q : %w", name, err)
+			return c.rompre(fmt.Errorf("flux %q : %w", name, err))
 		}
 		sent += n
 		if progress != nil {
@@ -125,6 +127,9 @@ func (c *Client) uploadBrut(name string, data []byte, progress func(sent, total 
 		}
 	}
 
+	// Acquittement : les derniers octets peuvent encore attendre dans les tampons
+	// du systeme, puis la boite controle le SHA.
+	c.conn.SetDeadline(time.Now().Add(c.timeout + delaiAcquittement(len(data))))
 	op, resp, err := c.readFrame()
 	if err != nil {
 		return fmt.Errorf("acquittement upload %q : %w", name, err)
@@ -133,12 +138,21 @@ func (c *Client) uploadBrut(name string, data []byte, progress func(sent, total 
 		return fmt.Errorf("acquittement upload %q : trame rejetee par l'enceinte (CRC)", name)
 	}
 	if op != protocol.OpUploadFile || len(resp) < 1 {
-		return fmt.Errorf("acquittement upload %q inattendu", name)
+		return c.rompre(fmt.Errorf("acquittement upload %q inattendu", name))
 	}
 	if resp[0] != 1 {
 		return fmt.Errorf("transfert %q refuse (statut %s)", name, nomStatutUpload(resp[0]))
 	}
 	return nil
+}
+
+// delaiBloc : temps laisse a un bloc pour partir.
+const delaiBloc = 60 * time.Second
+
+// delaiAcquittement : vidage des tampons d'envoi (au plus quelques Mo, comptes a
+// 10 Ko/s) ou controle du SHA d'un gros fichier, le plus long des deux.
+func delaiAcquittement(taille int) time.Duration {
+	return max(time.Duration(min(taille, 4<<20)/10000), time.Duration(taille/50000)) * time.Second
 }
 
 // UpdatePlaylist (op 6, chemin JSON herite, hors application) fait relire par

@@ -29,9 +29,17 @@ const (
 func DefaultAddr() string { return fmt.Sprintf("%s:%d", DefaultHost, DefaultPort) }
 
 // Client detient la connexion TCP unique vers l'enceinte.
+//
+// Le protocole n'a pas de numero de requete : apres un echange interrompu (delai
+// depasse, trame illisible), une reponse en retard serait prise pour celle de la
+// commande suivante. La connexion est alors marquee rompue, et la commande
+// suivante en ouvre une neuve (pret), jamais l'ancienne.
 type Client struct {
 	conn    net.Conn
 	timeout time.Duration
+	addr    string
+	rompue  bool   // echange interrompu : ne plus rien envoyer sur conn
+	mac     string // identite lue sur cette boite, exigee apres une reconnexion
 }
 
 // Dial ouvre la connexion. Un echec (port ferme) signifie en pratique que
@@ -44,8 +52,45 @@ func Dial(addr string, timeout time.Duration) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{conn: conn, timeout: timeout}, nil
+	return &Client{conn: conn, timeout: timeout, addr: addr}, nil
 }
+
+// rompre marque la connexion inutilisable et la ferme ; rend err tel quel.
+func (c *Client) rompre(err error) error {
+	c.rompue = true
+	c.conn.Close()
+	return err
+}
+
+// pret garantit une connexion saine avant d'envoyer une commande : si la
+// precedente a ete rompue, en ouvre une autre et verifie que c'est toujours la
+// meme boite (on ne doit jamais ecrire sur une autre apres un changement de Wi-Fi).
+func (c *Client) pret() error {
+	if !c.rompue {
+		return nil
+	}
+	delai := min(c.timeout, 5*time.Second)
+	conn, err := net.DialTimeout("tcp", c.addr, delai)
+	if err != nil {
+		return fmt.Errorf("connexion a l'enceinte perdue : %w", err)
+	}
+	c.conn, c.rompue = conn, false
+	if attendue := c.mac; attendue != "" {
+		m, err := c.MAC()
+		if err != nil {
+			return c.rompre(err)
+		}
+		if m != attendue {
+			c.mac = attendue
+			return c.rompre(fmt.Errorf("apres reconnexion, l'enceinte n'est plus la meme"))
+		}
+	}
+	return nil
+}
+
+// Rompue indique que le dernier echange a ete interrompu (transport), par
+// opposition a un refus de la boite.
+func (c *Client) Rompue() bool { return c.rompue }
 
 func (c *Client) Close() error { return c.conn.Close() }
 
@@ -59,9 +104,12 @@ func (c *Client) command(op byte, payload []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := c.pret(); err != nil {
+		return nil, err
+	}
 	c.conn.SetDeadline(time.Now().Add(c.timeout))
 	if _, err := c.conn.Write(frame); err != nil {
-		return nil, err
+		return nil, c.rompre(err)
 	}
 	rop, rpayload, err := c.readFrame()
 	if err != nil {
@@ -71,7 +119,7 @@ func (c *Client) command(op byte, payload []byte) ([]byte, error) {
 		return nil, fmt.Errorf("trame rejetee par l'enceinte (CRC)")
 	}
 	if rop != op {
-		return nil, fmt.Errorf("opcode de reponse inattendu : %d au lieu de %d", rop, op)
+		return nil, c.rompre(fmt.Errorf("opcode de reponse inattendu : %d au lieu de %d", rop, op))
 	}
 	return rpayload, nil
 }
@@ -84,15 +132,24 @@ func (c *Client) CommandeBrute(op byte, payload []byte) (rop byte, resp []byte, 
 	if err != nil {
 		return 0, nil, err
 	}
+	if err := c.pret(); err != nil {
+		return 0, nil, err
+	}
 	c.conn.SetDeadline(time.Now().Add(c.timeout))
 	if _, err := c.conn.Write(frame); err != nil {
-		return 0, nil, err
+		return 0, nil, c.rompre(err)
 	}
 	return c.readFrame()
 }
 
-// readFrame lit une trame complete : octet de longueur puis `len` octets.
+// readFrame lit une trame complete : octet de longueur puis `len` octets. Tout
+// echec rompt la connexion (voir Client).
 func (c *Client) readFrame() (op byte, payload []byte, err error) {
+	defer func() {
+		if err != nil {
+			c.rompre(err)
+		}
+	}()
 	head := make([]byte, 1)
 	if _, err := io.ReadFull(c.conn, head); err != nil {
 		return 0, nil, err
@@ -269,7 +326,8 @@ func (c *Client) MAC() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", p[0], p[1], p[2], p[3], p[4], p[5]), nil
+	c.mac = fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", p[0], p[1], p[2], p[3], p[4], p[5])
+	return c.mac, nil
 }
 
 // WifiConfig est la configuration Wi-Fi stockee, renvoyee par l'op 17. Format
@@ -334,9 +392,12 @@ func (c *Client) GetFile(name string, w io.Writer) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := c.pret(); err != nil {
+		return 0, err
+	}
 	c.conn.SetDeadline(time.Now().Add(c.timeout))
 	if _, err := c.conn.Write(frame); err != nil {
-		return 0, err
+		return 0, c.rompre(err)
 	}
 
 	op, payload, err := c.readFrame()
@@ -347,23 +408,23 @@ func (c *Client) GetFile(name string, w io.Writer) (int64, error) {
 		return 0, fmt.Errorf("trame rejetee par l'enceinte (CRC)")
 	}
 	if op != protocol.OpGetFile {
-		return 0, fmt.Errorf("opcode de reponse inattendu : %d au lieu de %d", op, protocol.OpGetFile)
+		return 0, c.rompre(fmt.Errorf("opcode de reponse inattendu : %d au lieu de %d", op, protocol.OpGetFile))
 	}
 	// payload = [status:1][lenChemin:1][chemin][taille:4 LE]. Un refus peut se
 	// reduire au seul statut (ex. get_listening.cmd sans historique : "02") :
 	// le statut se lit donc avant toute exigence de longueur.
 	if len(payload) < 1 {
-		return 0, fmt.Errorf("en-tete GetFile vide")
+		return 0, c.rompre(fmt.Errorf("en-tete GetFile vide"))
 	}
 	if status := payload[0]; status != 0 {
 		return 0, &ErrFichierRefuse{Nom: name, Statut: status}
 	}
 	if len(payload) < 2 {
-		return 0, fmt.Errorf("en-tete GetFile trop courte")
+		return 0, c.rompre(fmt.Errorf("en-tete GetFile trop courte"))
 	}
 	pathLen := int(payload[1])
 	if len(payload) < 2+pathLen+4 {
-		return 0, fmt.Errorf("en-tete GetFile incomplete pour %q", name)
+		return 0, c.rompre(fmt.Errorf("en-tete GetFile incomplete pour %q", name))
 	}
 	size := binary.LittleEndian.Uint32(payload[2+pathLen : 2+pathLen+4])
 
@@ -373,7 +434,7 @@ func (c *Client) GetFile(name string, w io.Writer) (int64, error) {
 	// reels (pl.bin ~ 57 Ko, vignettes quelques Ko, .cmd 29 o).
 	const maxGetFile = 128 << 20
 	if size > maxGetFile {
-		return 0, fmt.Errorf("taille annoncee pour %q trop grande : %d octets (max %d)", name, size, maxGetFile)
+		return 0, c.rompre(fmt.Errorf("taille annoncee pour %q trop grande : %d octets (max %d)", name, size, maxGetFile))
 	}
 
 	// Lecture du flux brut avec un IDLE timeout : la deadline est repoussee a
@@ -393,12 +454,12 @@ func (c *Client) GetFile(name string, w io.Writer) (int64, error) {
 		lu, err := c.conn.Read(buf)
 		if lu > 0 {
 			if _, werr := w.Write(buf[:lu]); werr != nil {
-				return n, fmt.Errorf("ecriture de %q : %w", name, werr)
+				return n, c.rompre(fmt.Errorf("ecriture de %q : %w", name, werr))
 			}
 			n += int64(lu)
 		}
 		if err != nil {
-			return n, fmt.Errorf("lecture de %q : %w", name, err)
+			return n, c.rompre(fmt.Errorf("lecture de %q : %w", name, err))
 		}
 	}
 	return n, nil
