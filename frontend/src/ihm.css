@@ -579,6 +579,9 @@
 .sync-prog-info:empty{display:none}
 .sync-prog-bar > i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,var(--accent),var(--c-calme));transition:width .2s ease}
 .sync-msg{margin-top:10px;font-family:"Nunito";font-size:13.5px;font-weight:600;line-height:1.45;padding:10px 12px;border-radius:12px;word-break:break-word}
+#persoProg:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#persoProgTxt{flex:1;min-width:0}
+#persoProg .opt-btn{width:auto;text-align:center}
 .sync-msg.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
 .sync-msg.err{color:var(--danger);background:color-mix(in srgb,var(--danger) 14%,transparent)}
 

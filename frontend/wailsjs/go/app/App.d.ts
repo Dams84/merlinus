@@ -13,6 +13,8 @@ export function ArbreBoite(arg1:string):Promise<Array<playlist.Node>>;
 
 export function ArbreTravail(arg1:string):Promise<string>;
 
+export function ArreterImport():Promise<void>;
+
 export function ArreterSynchro():Promise<void>;
 
 export function ArreterVeille():Promise<void>;

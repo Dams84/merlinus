@@ -18,6 +18,10 @@ export function ArbreTravail(arg1) {
   return window['go']['app']['App']['ArbreTravail'](arg1);
 }
 
+export function ArreterImport() {
+  return window['go']['app']['App']['ArreterImport']();
+}
+
 export function ArreterSynchro() {
   return window['go']['app']['App']['ArreterSynchro']();
 }

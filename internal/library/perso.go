@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,39 @@ func ImporterAudioLocal(chemin string) (ImportPerso, error) {
 	}
 
 	titre, cover := lireTags(strings.ToLower(filepath.Ext(chemin)), data)
+	return finirImport(chemin, uuid, ext, titre, cover), nil
+}
+
+// ImporterFLAC convertit un FLAC local en MP3 dans la bibliotheque, avec son
+// titre et sa pochette. maxOctets borne le MP3 produit. L'uuid vient du contenu
+// du FLAC, comme pour ImporterAudioLocal : deja importe, il n'est pas reconverti.
+// Le fichier d'origine est seulement lu.
+func ImporterFLAC(chemin string, maxOctets int64, suivi SuiviConversion) (ImportPerso, error) {
+	f, err := os.Open(chemin)
+	if err != nil {
+		return ImportPerso{}, err
+	}
+	defer f.Close()
+	somme := sha256.New()
+	if _, err := io.Copy(somme, f); err != nil {
+		return ImportPerso{}, err
+	}
+	uuid := itunes.UUIDDeterministe("perso:" + fmt.Sprintf("%x", somme.Sum(nil)))
+	if rel := CheminAudio(uuid, "mp3"); !store.Has(rel) {
+		if err := convertirFLAC(f, rel, maxOctets, suivi); err != nil {
+			return ImportPerso{}, err
+		}
+	}
+	titre, cover := "", []byte(nil)
+	if _, err := f.Seek(0, io.SeekStart); err == nil {
+		titre, cover = tagsFLAC(f)
+	}
+	return finirImport(chemin, uuid, "mp3", titre, cover), nil
+}
+
+// finirImport complete un audio deja en bibliotheque : titre (a defaut, le nom
+// du fichier) et illustration tiree de la pochette.
+func finirImport(chemin, uuid, ext, titre string, cover []byte) ImportPerso {
 	if strings.TrimSpace(titre) == "" {
 		base := filepath.Base(chemin)
 		titre = strings.TrimSuffix(base, filepath.Ext(base))
@@ -60,7 +94,7 @@ func ImporterAudioLocal(chemin string) (ImportPerso, error) {
 		}
 	}
 	taille, _ := store.Size(CheminAudio(uuid, ext))
-	return ImportPerso{UUID: uuid, Ext: ext, Titre: strings.TrimSpace(titre), CoverPresente: coverPresente, Taille: taille}, nil
+	return ImportPerso{UUID: uuid, Ext: ext, Titre: strings.TrimSpace(titre), CoverPresente: coverPresente, Taille: taille}
 }
 
 // SupprimerMedia retire de la bibliotheque l'audio (mp3/aac) et l'illustration

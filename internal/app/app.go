@@ -138,6 +138,7 @@ type App struct {
 
 	ecriture         atomic.Bool // ecriture en cours sur la boite : ne pas fermer (fermeture.go)
 	quitterQuandMeme atomic.Bool
+	arretImport      atomic.Bool // arret demande pendant un import (perso.go)
 	arretSync        atomic.Bool // arret demande pendant l'envoi (resumesync.go)
 
 	sonde joignabilite // delai de detection vu par EtatBoite (sous connMu)

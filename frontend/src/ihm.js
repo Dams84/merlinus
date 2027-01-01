@@ -27,6 +27,7 @@ import { creerListeVirtuelle } from './vliste.js';
 import { creerLecteur, fmtTemps } from './lecteur.js';
 import { ouvrirEditeurIllustration } from './editeur-illustration.js';
 import { genererIllustration, ICONE_DEFAUT, COULEUR_DEFAUT } from './illustration-cat.js';
+import { ArreterImport } from '../wailsjs/go/app/App'; // import d'un FLAC (conversion)
 
 // Taille de lot pour l'ajout d'une serie : nombre d'episodes telecharges en
 // parallele a la fois (les insertions dans l'arbre restent serielles).
@@ -174,7 +175,7 @@ function shell() {
               <button class="perso-import" id="importBtn" type="button" title="${t('ihm_perso_import_sub')}">${icone('plus')}${t('ihm_perso_importer')}</button>
             </div>
             <div class="sync-msg err" id="persoMsg" role="alert" hidden></div>
-            <div class="sync-msg" id="persoProg" role="status" hidden></div>
+            <div class="sync-msg" id="persoProg" hidden><span id="persoProgTxt" role="status"></span><button class="opt-btn" id="persoStop" type="button" hidden>${t('ihm_sync_arreter')}</button></div>
             <button class="perso-depot" id="persoDepot" type="button" hidden>${icone('upload')}<span>${t('ihm_perso_depot')}</span></button>
             <div class="perso-tete"><h1 id="persoTitre"></h1><span class="perso-nb" id="persoNb" aria-live="polite"></span>
               <button class="ep-del" id="persoDosMenu" type="button" aria-label="${t('ihm_dossier_actions')}" title="${t('ihm_dossier_actions')}" hidden>${icone('ellipsis-vertical')}</button></div>
@@ -1623,6 +1624,7 @@ export async function monterIHM(app) {
   // ---- Mes histoires (bibliotheque perso) ----
   let persoBusy = false;
   let persoProgres = ''; // avancement de l'import en cours
+  let persoStop = ''; // bouton « Arrêter » de l'import : '' (cache), 'possible' ou 'demande'
   let persoBilan = ''; // resultat du dernier import, efface au changement de dossier
   let persoRelecture = false; // liste en cours de relecture pendant un import
   let persoDossiers = [];
@@ -1871,6 +1873,7 @@ export async function monterIHM(app) {
       q('#persoFiltres [data-filtre="' + persoVue.filtre + '"]').focus();
     });
     for (const id of ['#importBtn', '#persoDepot']) q(id).addEventListener('click', () => importerPerso());
+    q('#persoStop').addEventListener('click', () => { persoStop = 'demande'; majImport(); ArreterImport(); });
 
     const col = q('#persoDossiers');
     col.addEventListener('click', (e) => {
@@ -1989,20 +1992,23 @@ export async function monterIHM(app) {
     // retardait l'ouverture du selecteur.
     msgPerso(''); persoBilan = '';
     persoBusy = true; majImport();
-    let erreur = '', neuves = [];
+    let erreur = '', neuves = [], arrete = false;
     const connues = new Set(persoListe.map((h) => h.uuid));
     try {
       lecteurPerso.arreter(); // un re-import ecrit peut-etre le fichier en cours de lecture
       const r = Array.isArray(chemins) ? await ImporterFichiersDeposes(chemins, dossier) : await ImporterHistoirePerso(t('ihm_perso_import_dialogue'), dossier);
       neuves = (r && r.uuids) || [];
+      arrete = !!(r && r.arrete);
       erreur = ((r && r.echecs) || []).map((x) => x.nom + ' : ' + msgErreur(x.erreur)).join('\n');
     } catch (e) {
       erreur = msgErreur(e);
     }
-    persoBusy = false; persoProgres = '';
+    persoBusy = false; persoProgres = ''; persoStop = '';
+    if (arrete) persoDepots.length = 0; // « Arrêter » vaut aussi pour les lots en attente
     if (neuves.length && (persoVue.recherche || persoVue.filtre !== 'tout')) allerDossier(persoVue.dossier); // ils cacheraient les nouvelles
     await chargerPerso();
     if (neuves.length) montrerNeuves(new Set(neuves), connues);
+    if (arrete) { persoBilan = (t('ihm_perso_import_arrete') + ' ' + persoBilan).trim(); majImport(); }
     if (erreur) msgPerso(t('ihm_perso_import_err') + '\n' + erreur);
     if (persoDepots.length) importerPerso(...persoDepots.shift());
   }
@@ -2031,12 +2037,19 @@ export async function monterIHM(app) {
   function majImport() {
     q('#importBtn').disabled = q('#persoDepot').disabled = persoBusy;
     const p = q('#persoProg'); p.hidden = !persoBusy && !persoBilan;
-    p.textContent = persoBusy ? persoProgres || t('ihm_perso_import_attente') : persoBilan;
+    q('#persoProgTxt').textContent = persoBusy ? persoProgres || t('ihm_perso_import_attente') : persoBilan;
+    const stop = q('#persoStop');
+    stop.hidden = !persoBusy || !persoStop;
+    stop.disabled = persoStop === 'demande';
+    stop.textContent = t(stop.disabled ? 'ihm_perso_import_arret' : 'ihm_sync_arreter');
   }
   EventsOn('perso:progres', (p) => {
     if (!p || !persoBusy) return;
-    persoProgres = t('ihm_perso_import_progres', { rang: p.rang, total: p.total, nom: p.nom });
+    const conversion = p.pct !== undefined; // FLAC : le meme fichier, a chaque pour cent
+    persoProgres = t(conversion ? 'ihm_perso_conversion' : 'ihm_perso_import_progres', { rang: p.rang, total: p.total, nom: p.nom, pct: p.pct });
+    if (!persoStop) persoStop = 'possible';
     majImport();
+    if (conversion) return;
     // Le fichier precedent est termine : l'afficher (sauf renommage en cours).
     if (p.rang > 1 && !persoRelecture && !q('.perso-rename')) {
       persoRelecture = true;

@@ -9,12 +9,14 @@ package store
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -105,6 +107,15 @@ func confiner(d, rel string) (string, error) {
 // soit l'ancien fichier complet, soit le nouveau complet, jamais un contenu
 // tronque (coupure, crash). Le .tmp est nettoye si l'ecriture echoue.
 func Save(rel string, data []byte) error {
+	return Ecrire(rel, func(w io.WriteSeeker) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// Ecrire : comme Save, pour un contenu produit au fil de l'eau par remplir. Si
+// remplir echoue, rien n'apparait sous rel et le fichier temporaire est efface.
+func Ecrire(rel string, remplir func(io.WriteSeeker) error) error {
 	p, err := chemin(rel)
 	if err != nil {
 		return err
@@ -118,8 +129,8 @@ func Save(rel string, data []byte) error {
 	}
 	tmpNom := tmp.Name()
 	defer os.Remove(tmpNom) // no-op apres un Rename reussi
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+	defer tmp.Close()       // avant Remove (Windows) ; sans effet une fois ferme
+	if err := remplir(tmp); err != nil {
 		return err
 	}
 	if err := tmp.Chmod(0o600); err != nil {
@@ -136,6 +147,19 @@ func Save(rel string, data []byte) error {
 		return err
 	}
 	return reessayer(func() error { return os.Rename(tmpNom, p) })
+}
+
+// NettoyerTemporaires efface d'un sous-dossier les fichiers temporaires laisses
+// par une ecriture interrompue (application fermee, coupure) depuis plus de age.
+func NettoyerTemporaires(rel string, age time.Duration) {
+	for _, n := range ListerDir(rel) {
+		if !strings.HasPrefix(n, ".") || !strings.Contains(n, ".tmp-") {
+			continue
+		}
+		if t, err := ModTime(rel + "/" + n); err == nil && time.Since(t) > age {
+			_ = Remove(rel + "/" + n)
+		}
+	}
 }
 
 // Load relit les octets d'un fichier du dossier de donnees.
