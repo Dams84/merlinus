@@ -6,15 +6,16 @@ import { esc, msgErreur } from './composants.js';
 import { fmtOctets, fmtDuree } from './format.js';
 import { gererFenetre } from './fenetre.js';
 
-function bloc(type, liste, octets, cleUn, cleN) {
+// bloc : liste d'histoires titree ; aide : phrase facultative sous le titre.
+export function bloc(type, liste, octets, cleUn, cleN, aide) {
   if (!liste.length) return '';
   return '<section class="resume-bloc ' + type + '"><h4><span>' + esc(plur(liste.length, cleUn, cleN)) + '</span>'
-    + (octets ? '<span>' + esc(fmtOctets(octets)) + '</span>' : '') + '</h4><ul tabindex="0" aria-label="' + esc(plur(liste.length, cleUn, cleN)) + '">'
+    + (octets ? '<span>' + esc(fmtOctets(octets)) + '</span>' : '') + '</h4>' + (aide ? '<p>' + esc(aide) + '</p>' : '') + '<ul tabindex="0" aria-label="' + esc(plur(liste.length, cleUn, cleN)) + '">'
     + liste.map((h) => '<li><span>' + esc(h.titre) + '</span>' + (h.parent ? '<small>' + esc(h.parent) + '</small>' : '') + '</li>').join('')
     + '</ul></section>';
 }
 
-function autres(r) {
+export function autres(r) {
   const l = [];
   const nb = (n, c) => { if (n) l.push(plur(n, 'ihm_resume_' + c + '_un', 'ihm_resume_' + c + '_n')); };
   nb(r.dossiersAjoutes, 'dossier_plus'); nb(r.dossiersRetires, 'dossier_moins');

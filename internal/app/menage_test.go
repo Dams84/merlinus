@@ -48,8 +48,7 @@ func TestAEvincer(t *testing.T) {
 }
 
 // Seuls les fichiers vivants protegent un media : arbre de la boite, travail,
-// perso, sauvegarde et archives de restauration ; pas les exports backups/,
-// suivis.json ni ecoutes.json.
+// perso, sauvegardes et archives de restauration ; pas suivis.json ni ecoutes.json.
 func TestReferencesBibliotheque(t *testing.T) {
 	const k = "travail/boites/0200000077aa"
 	for _, d := range []string{k, "cache/boites/0200000077aa"} {
@@ -78,7 +77,7 @@ func TestReferencesBibliotheque(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for c, garde := range map[byte]bool{'a': true, 'b': true, 'c': true, 'd': true, 'e': false, 'f': false, '9': false} {
+	for c, garde := range map[byte]bool{'a': true, 'b': true, 'c': true, 'd': true, 'e': true, 'f': false, '9': false} {
 		if refs[u(c)] != garde {
 			t.Errorf("%s : reference = %v, attendu %v", u(c), refs[u(c)], garde)
 		}

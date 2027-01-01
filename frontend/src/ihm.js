@@ -16,10 +16,11 @@ import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
 import { gererFenetre, confirmer, annoncer } from './fenetre.js';
 import { ouvrirResume } from './resume-sync.js';
+import { ouvrirSauvegardes } from './sauvegardes.js';
 import { ouvrirMenu } from './menu.js';
 import { TOUTES, A_RANGER, FILTRES, TRIS, ordonner, dansDossier, selectionner } from './bibliotheque.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ListerSauvegardes, ApercevoirRetour, RevenirSauvegarde, AnnulerRetour, RetourEnAttente, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
@@ -211,12 +212,16 @@ function shell() {
               <button class="opt-btn" id="syncStop" type="button">${t('ihm_sync_arreter')}</button>
             </div>
             <div class="sync-msg" id="syncMsg" hidden></div>
+            <div class="sauv-attente" id="sauvAttente" role="status" hidden><span>${t('ihm_sauv_attente')}</span>
+              <button class="opt-btn" id="sauvAnnuler" type="button">${t('ihm_sauv_annuler')}</button></div>
             <div class="hint"><h4>${t('ihm_boite_hint_titre')}</h4>
               <ol><li>${t('ihm_boite_hint_1')}</li><li>${t('ihm_boite_hint_2')}</li>
                 <li>${t('ihm_boite_hint_3')}</li><li>${t('ihm_boite_hint_4')}</li></ol></div>
             <div class="box-options">
               <button class="opt-btn" id="retablirBtn" type="button" aria-describedby="retablirAide">${t('ihm_boite_retablir')}</button>
               <p class="opt-aide" id="retablirAide">${t('ihm_boite_retablir_aide')}</p>
+              <button class="opt-btn" id="sauvBtn" type="button" aria-describedby="sauvAide">${t('ihm_sauv_bouton')}</button>
+              <p class="opt-aide" id="sauvAide">${t('ihm_sauv_bouton_aide')}</p>
               <button class="opt-btn" id="optHoraires" type="button">${t('ihm_boite_opt_horaires')}</button>
             </div>
           </div>
@@ -657,6 +662,7 @@ export async function monterIHM(app) {
     if (sb) { sb.disabled = syncEnCours || !c || trop || rien; sb.title = rien && c ? t('ihm_sync_rien') : ''; }
     // Utile meme sans edition en attente : c'est la boite qui a change.
     const ra = q('#retablirBtn'); if (ra) ra.disabled = syncEnCours || !c || trop;
+    for (const s of ['#sauvBtn', '#sauvAnnuler']) { const e = q(s); if (e) e.disabled = syncEnCours || !(b && b.mac); } // local : boite inutile
     const ow = q('#optWifi'); if (ow) ow.disabled = syncEnCours || !c; // Wi-Fi : boite en AP requise
     const oh = q('#optHoraires'); if (oh) oh.disabled = syncEnCours || !c; // Horaires : boite en AP requise
     // Restauration : boite en AP requise ; simple suppression : toujours possible.
@@ -884,6 +890,21 @@ export async function monterIHM(app) {
     fileModifs = tache.catch(() => {});
     return tache;
   }
+  // remplacerTravail : le Go reecrit lui-meme le travail (retour a une
+  // sauvegarde). Meme file d'attente que modifierTravail, puis rechargement.
+  function remplacerTravail(mac, action) {
+    const tache = fileModifs.then(async () => {
+      while (finSync) await finSync;
+      debutAjout();
+      try {
+        while (fileTravail) await fileTravail;
+        await action();
+      } finally { finAjout(); }
+      if (box() && box().mac === mac) { await chargerArbre(true); await rafraichirEtats(); }
+    });
+    fileModifs = tache.catch(() => {});
+    return tache;
+  }
   // editer : modifierTravail pour une action de l'utilisateur sans message a
   // elle ; l'echec est annonce (rien n'a ete change).
   async function editer(mac, mutation) {
@@ -977,7 +998,8 @@ export async function monterIHM(app) {
     const b = box(); if (!b || !b.mac) return;
     try {
       const v = await EditionsEnAttente(b.mac);
-      if (b === box()) { b.editions = !!v; majEtatBoutons(); }
+      const retour = await RetourEnAttente(b.mac);
+      if (b === box()) { b.editions = !!v; q('#sauvAttente').hidden = !retour; majEtatBoutons(); }
     } catch (_) { /* inconnu : bouton laisse actif */ }
   }
   // rafraichirEtats : relit les etats (EtatsBoite, fichiers locaux, sans reseau)
@@ -2245,6 +2267,29 @@ export async function monterIHM(app) {
     lancerSync(false);
   });
   q('#retablirBtn').addEventListener('click', () => lancerSync(true));
+  // Revenir a une sauvegarde : prepare les modifications, ne synchronise pas.
+  q('#sauvBtn').addEventListener('click', async () => {
+    const b = box();
+    if (syncEnCours || !b || !b.mac) return;
+    const choix = await ouvrirSauvegardes(racine, {
+      nom: b.name, editions: b.editions !== false, lister: () => ListerSauvegardes(b.mac), apercevoir: (id) => ApercevoirRetour(b.mac, id),
+    });
+    if (!choix) return;
+    try {
+      const images = {};
+      for (const n of choix.apercu.sansImage || []) images[n.uuid] = await genererIllustration({ nom: n.titre, icone: ICONE_DEFAUT, couleur: COULEUR_DEFAUT });
+      await remplacerTravail(b.mac, () => RevenirSauvegarde(b.mac, choix.id, images));
+      afficheMsg('', '');
+    } catch (e) { afficheMsg(msgErreur(e), 'err'); }
+  });
+  q('#sauvAnnuler').addEventListener('click', async () => {
+    const b = box();
+    if (syncEnCours || !b || !b.mac) return;
+    try {
+      await remplacerTravail(b.mac, () => AnnulerRetour(b.mac));
+      afficheMsg(t('ihm_sauv_annulee'), 'ok');
+    } catch (e) { afficheMsg(msgErreur(e), 'err'); }
+  });
   function resumePoll() { demarrerPoll(); }
   // Pendant la synchro, aucune edition du travail : la publication l'a lu au
   // debut et le soldera a la fin. Les boutons d'edition du catalogue et de Mes
