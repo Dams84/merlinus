@@ -19,13 +19,14 @@ import { ouvrirResume } from './resume-sync.js';
 import { ouvrirMenu } from './menu.js';
 import { TOUTES, A_RANGER, FILTRES, TRIS, ordonner, dansDossier, selectionner } from './bibliotheque.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ArreterImport, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
 import { creerLecteur, fmtTemps } from './lecteur.js';
 import { ouvrirEditeurIllustration } from './editeur-illustration.js';
 import { genererIllustration, ICONE_DEFAUT, COULEUR_DEFAUT } from './illustration-cat.js';
+import { ArreterImport } from '../wailsjs/go/app/App'; // import d'un FLAC (conversion)
 
 // Taille de lot pour l'ajout d'une serie : nombre d'episodes telecharges en
 // parallele a la fois (les insertions dans l'arbre restent serielles).
