@@ -86,6 +86,10 @@ export function EtatsBoite(arg1) {
   return window['go']['app']['App']['EtatsBoite'](arg1);
 }
 
+export function ImporterFichiersDeposes(arg1) {
+  return window['go']['app']['App']['ImporterFichiersDeposes'](arg1);
+}
+
 export function ImporterHistoirePerso() {
   return window['go']['app']['App']['ImporterHistoirePerso']();
 }

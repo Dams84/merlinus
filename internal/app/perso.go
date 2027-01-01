@@ -3,7 +3,13 @@ package app
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -13,6 +19,9 @@ import (
 )
 
 const ficPerso = "travail/perso.json"
+
+// ficPersoSecours : copie identique du registre, relue si celui-ci est illisible.
+const ficPersoSecours = "travail/perso-secours.json"
 
 // HistoirePerso : une histoire importee par l'utilisateur, independante de toute
 // boite (perso.json n'est pas indexe par MAC). L'audio et l'illustration vivent
@@ -51,17 +60,65 @@ func (a *App) persoReferencees() map[string]bool {
 	return ref
 }
 
-func (a *App) lirePerso() []HistoirePerso {
-	var l []HistoirePerso
-	if d, e := store.Load(ficPerso); e == nil {
-		_ = json.Unmarshal(d, &l)
+// lirePerso lit le registre des histoires. Absent = vide. Illisible = copie de
+// secours ; sans copie valide, ERREUR : le prendre pour vide le ferait ecraser
+// au prochain import, puis le menage du demarrage effacerait tous les audios.
+func (a *App) lirePerso() ([]HistoirePerso, error) {
+	l, present, err := decoderPerso(ficPerso)
+	if err == nil && present {
+		return l, nil
 	}
-	return l
+	secours, ok, errSecours := decoderPerso(ficPersoSecours)
+	if errSecours == nil && ok {
+		log.Printf("histoires perso : registre absent ou illisible (%v), copie de secours utilisee", err)
+		return secours, nil
+	}
+	if err != nil {
+		log.Printf("histoires perso : registre illisible, rien n'est modifie (%v)", err)
+		return nil, errDetail("err_perso_illisible", err)
+	}
+	return nil, nil
 }
 
-func (a *App) ecrirePerso(l []HistoirePerso) {
-	if d, e := json.Marshal(l); e == nil {
-		_ = store.Save(ficPerso, d)
+// decoderPerso : contenu d'un registre ; present = false si le fichier manque.
+func decoderPerso(fic string) (l []HistoirePerso, present bool, err error) {
+	d, err := store.Load(fic)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	if err := json.Unmarshal(d, &l); err != nil {
+		return nil, true, err
+	}
+	return l, true, nil
+}
+
+// ecrirePerso enregistre le registre, puis sa copie de secours (identique).
+func (a *App) ecrirePerso(l []HistoirePerso) error {
+	d, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	if err := store.Save(ficPerso, d); err != nil {
+		return err
+	}
+	if err := store.Save(ficPersoSecours, d); err != nil {
+		log.Printf("histoires perso : copie de secours non ecrite (%v)", err)
+	}
+	return nil
+}
+
+// assurerSecoursPerso cree la copie de secours des installations existantes.
+func (a *App) assurerSecoursPerso() {
+	a.muPerso.Lock()
+	defer a.muPerso.Unlock()
+	if store.Has(ficPersoSecours) {
+		return
+	}
+	if l, present, err := decoderPerso(ficPerso); present && err == nil {
+		_ = a.ecrirePerso(l)
 	}
 }
 
@@ -75,8 +132,11 @@ func imgDataURL(uuid string) string {
 }
 
 // ListerHistoiresPerso renvoie les histoires importees, illustration incluse.
-func (a *App) ListerHistoiresPerso() []HistoirePerso {
-	l := a.lirePerso()
+func (a *App) ListerHistoiresPerso() ([]HistoirePerso, error) {
+	l, err := a.lirePerso()
+	if err != nil {
+		return nil, err
+	}
 	ref := a.persoReferencees()
 	for i := range l {
 		l[i].Img = imgDataURL(l[i].UUID)
@@ -86,67 +146,125 @@ func (a *App) ListerHistoiresPerso() []HistoirePerso {
 	if l == nil {
 		l = []HistoirePerso{}
 	}
-	return l
+	return l, nil
 }
 
 // ImporterHistoirePerso ouvre un selecteur de fichiers natif (selection
-// MULTIPLE), importe chaque audio choisi et l'ajoute au registre. Renvoie la
-// liste des histoires importees (vide si annulation). Une erreur n'est remontee
-// que si aucun fichier n'a pu etre importe.
-func (a *App) ImporterHistoirePerso() ([]HistoirePerso, error) {
+// MULTIPLE), puis importe les fichiers choisis (cf. importerFichiers). Liste
+// vide si annulation.
+func (a *App) ImporterHistoirePerso() (ResultatImport, error) {
+	dossier := dossierImport()
+	finSurveillance := surveillerOuvertureDialogue()
 	chemins, err := wailsruntime.OpenMultipleFilesDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title: "Choisir un ou plusieurs fichiers audio",
+		Title:            "Choisir un ou plusieurs fichiers audio",
+		DefaultDirectory: dossier,
 		Filters: []wailsruntime.FileFilter{
 			{DisplayName: "Audio (mp3, m4a, aac)", Pattern: "*.mp3;*.m4a;*.aac;*.mp4"},
 		},
 	})
+	finSurveillance()
 	if err != nil {
-		return nil, err
+		log.Printf("import : selecteur de fichiers en echec : %v", err)
+		return ResultatImport{}, err
 	}
-	out := []HistoirePerso{}
-	var dernErr error
-	for _, c := range chemins {
-		h, e := a.importerChemin(c)
-		if e != nil {
-			dernErr = e
+	if len(chemins) > 0 {
+		memoriserDossierImport(filepath.Dir(chemins[0]))
+	}
+	return a.importerFichiers(chemins)
+}
+
+// ImporterFichiersDeposes importe les fichiers laches sur la zone "Mes
+// histoires" (chemins absolus resolus par Wails). Ce qui n'est pas un audio
+// pris en charge est signale comme echec.
+func (a *App) ImporterFichiersDeposes(chemins []string) (ResultatImport, error) {
+	return a.importerFichiers(chemins)
+}
+
+// ResultatImport : issue d'un import de plusieurs fichiers.
+type ResultatImport struct {
+	Importes int           `json:"importes"`
+	Echecs   []EchecImport `json:"echecs"`
+}
+
+// EchecImport : fichier non importe et sa raison (eventuellement "ihm:{...}").
+type EchecImport struct {
+	Nom    string `json:"nom"`
+	Erreur string `json:"erreur"`
+}
+
+// evtImport : avancement de l'import, emis avant chaque fichier.
+const evtImport = "perso:progres"
+
+// importerFichiers importe les fichiers un par un ; un echec n'arrete pas les
+// suivants.
+func (a *App) importerFichiers(chemins []string) (ResultatImport, error) {
+	a.muImport.Lock()
+	defer a.muImport.Unlock()
+	r := ResultatImport{Echecs: []EchecImport{}}
+	// Registre illisible : refuser avant de copier quoi que ce soit.
+	if _, err := a.lirePerso(); err != nil {
+		return r, err
+	}
+	for i, c := range chemins {
+		nom := filepath.Base(c)
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, evtImport, map[string]any{"rang": i + 1, "total": len(chemins), "nom": nom})
+		}
+		if err := a.importerChemin(c); err != nil {
+			log.Printf("import : %s : %v", nom, err)
+			r.Echecs = append(r.Echecs, EchecImport{Nom: nom, Erreur: err.Error()})
 			continue
 		}
-		out = append(out, h)
+		r.Importes++
 	}
-	if len(out) == 0 && dernErr != nil {
-		return nil, dernErr
-	}
-	return out, nil
+	return r, nil
 }
 
 // importerChemin importe un fichier audio local (chemin absolu) dans la
 // bibliotheque et le registre perso. Dedup par uuid (meme contenu) : met a jour
-// l'entree existante en conservant sa date. Partage par le dialogue et le drop.
-func (a *App) importerChemin(chemin string) (HistoirePerso, error) {
+// l'entree existante en conservant sa date. Un fichier qui ferait paniquer un
+// decodeur est refuse, sans arreter l'application.
+func (a *App) importerChemin(chemin string) (err error) {
+	defer func() {
+		if e := recover(); e != nil {
+			log.Printf("import : panique sur %s : %v\n%s", filepath.Base(chemin), e, debug.Stack())
+			err = errDetail("err_perso_fichier", fmt.Errorf("%v", e))
+		}
+	}()
+	if !extAudioPerso(chemin) {
+		return errIHM("err_perso_format")
+	}
+	st, err := os.Stat(chemin)
+	if err != nil {
+		return err
+	}
+	if st.Size() > tailleMaxImport {
+		return errIHM("err_perso_trop_gros", "tailleOctets", st.Size(), "maxOctets", int64(tailleMaxImport))
+	}
 	imp, err := library.ImporterAudioLocal(chemin)
 	if err != nil {
-		return HistoirePerso{}, err
+		return err
 	}
 	a.muPerso.Lock()
-	l := a.lirePerso()
+	defer a.muPerso.Unlock()
+	l, err := a.lirePerso()
+	if err != nil {
+		return err
+	}
 	h := HistoirePerso{UUID: imp.UUID, Titre: imp.Titre, Ext: imp.Ext, Taille: imp.Taille, Cover: imp.CoverPresente, Ajout: time.Now().Unix()}
-	remplace := false
 	for i := range l {
 		if l[i].UUID == imp.UUID {
 			h.Ajout = l[i].Ajout
 			l[i] = h
-			remplace = true
-			break
+			return a.ecrirePerso(l)
 		}
 	}
-	if !remplace {
-		l = append(l, h)
-	}
-	a.ecrirePerso(l)
-	a.muPerso.Unlock()
-	h.Img = imgDataURL(h.UUID)
-	return h, nil
+	return a.ecrirePerso(append(l, h))
 }
+
+// tailleMaxImport : meme plafond que les audios telecharges (library). Le
+// fichier est lu en entier en memoire.
+const tailleMaxImport = 200 << 20
 
 // extAudioPerso indique si le chemin a une extension audio supportee.
 func extAudioPerso(chemin string) bool {
@@ -157,41 +275,25 @@ func extAudioPerso(chemin string) bool {
 	return false
 }
 
-// onFileDrop : fichiers laches sur la zone "Mes histoires" (Wails renvoie les
-// chemins absolus). Importe les fichiers audio, ignore le reste, et notifie le
-// frontend (rafraichissement de la liste). Non bloquant pour l'IHM.
-func (a *App) onFileDrop(x, y int, chemins []string) {
-	n := 0
-	var dernErr string
-	for _, c := range chemins {
-		if !extAudioPerso(c) {
-			continue
-		}
-		if _, err := a.importerChemin(c); err != nil {
-			dernErr = err.Error()
-			continue
-		}
-		n++
-	}
-	wailsruntime.EventsEmit(a.ctx, "perso:depose", map[string]any{"importes": n, "erreur": dernErr})
-}
-
 // RenommerHistoirePerso change le titre d'une histoire perso. Titre vide ignore.
-func (a *App) RenommerHistoirePerso(uuid, titre string) {
+func (a *App) RenommerHistoirePerso(uuid, titre string) error {
 	titre = strings.TrimSpace(titre)
 	if uuidMediaValide(uuid) != nil || titre == "" {
-		return
+		return nil
 	}
 	a.muPerso.Lock()
 	defer a.muPerso.Unlock()
-	l := a.lirePerso()
+	l, err := a.lirePerso()
+	if err != nil {
+		return err
+	}
 	for i := range l {
 		if l[i].UUID == uuid {
 			l[i].Titre = titre
-			a.ecrirePerso(l)
-			return
+			return a.ecrirePerso(l)
 		}
 	}
+	return nil
 }
 
 // SupprimerHistoirePerso retire une histoire du registre et de la bibliotheque.
@@ -207,20 +309,22 @@ func (a *App) SupprimerHistoirePerso(uuid string) error {
 	}
 	a.muPerso.Lock()
 	defer a.muPerso.Unlock()
+	l, err := a.lirePerso()
+	if err != nil {
+		return err
+	}
 	// Medias d'abord : si un fichier resiste (verrou Windows durable), l'histoire
 	// reste au registre et l'utilisateur peut reessayer, sans fichier fantome.
 	if err := library.SupprimerMedia(uuid); err != nil {
 		return errDetail("err_perso_suppression", err)
 	}
-	l := a.lirePerso()
 	out := make([]HistoirePerso, 0, len(l))
 	for _, h := range l {
 		if h.UUID != uuid {
 			out = append(out, h)
 		}
 	}
-	a.ecrirePerso(out)
-	return nil
+	return a.ecrirePerso(out)
 }
 
 // DefinirIllustrationPerso remplace l'illustration d'une histoire par l'image
@@ -238,12 +342,14 @@ func (a *App) DefinirIllustrationPerso(uuid, dataURL string) error {
 	}
 	a.muPerso.Lock()
 	defer a.muPerso.Unlock()
-	l := a.lirePerso()
+	l, err := a.lirePerso()
+	if err != nil {
+		return err
+	}
 	for i := range l {
 		if l[i].UUID == uuid {
 			l[i].Cover = true
-			a.ecrirePerso(l)
-			break
+			return a.ecrirePerso(l)
 		}
 	}
 	return nil

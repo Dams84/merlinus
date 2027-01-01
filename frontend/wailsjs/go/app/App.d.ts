@@ -47,7 +47,9 @@ export function EtatSauvegarde(arg1:string):Promise<app.EtatSauvegarde>;
 
 export function EtatsBoite(arg1:string):Promise<app.EtatsUUID>;
 
-export function ImporterHistoirePerso():Promise<Array<app.HistoirePerso>>;
+export function ImporterFichiersDeposes(arg1:Array<string>):Promise<app.ResultatImport>;
+
+export function ImporterHistoirePerso():Promise<app.ResultatImport>;
 
 export function Internet():Promise<boolean>;
 

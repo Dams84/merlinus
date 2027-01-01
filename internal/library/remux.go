@@ -16,6 +16,9 @@ import (
 // RemuxerAACenADTS transforme un conteneur m4a AAC-LC en flux .aac (ADTS).
 // Erreur explicite si ce n'est pas de l'AAC-LC (a signaler non-telechargeable).
 func RemuxerAACenADTS(m4a []byte) ([]byte, error) {
+	if err := verifierNbEchantillons(m4a); err != nil {
+		return nil, err
+	}
 	r := bytes.NewReader(m4a)
 	info, err := mp4.Probe(r)
 	if err != nil {
@@ -81,6 +84,33 @@ func RemuxerAACenADTS(m4a []byte) ([]byte, error) {
 		return nil, fmt.Errorf("aucun echantillon audio extrait")
 	}
 	return out.Bytes(), nil
+}
+
+// verifierNbEchantillons refuse un fichier abime AVANT mp4.Probe : celui-ci
+// alloue un element par echantillon annonce dans stts, sans borne. Quelques
+// octets faux suffisaient a epuiser la memoire. Un echantillon occupe au moins
+// un octet : leur nombre ne peut pas depasser la taille du fichier.
+func verifierNbEchantillons(m4a []byte) error {
+	chemin := mp4.BoxPath{mp4.BoxTypeMoov(), mp4.BoxTypeTrak(), mp4.BoxTypeMdia(), mp4.BoxTypeMinf(),
+		mp4.BoxTypeStbl(), mp4.BoxTypeStts()}
+	boites, err := mp4.ExtractBoxWithPayload(bytes.NewReader(m4a), nil, chemin)
+	if err != nil {
+		return fmt.Errorf("analyse mp4 : %w", err)
+	}
+	var total uint64
+	for _, b := range boites {
+		stts, ok := b.Payload.(*mp4.Stts)
+		if !ok {
+			continue
+		}
+		for _, e := range stts.Entries {
+			total += uint64(e.SampleCount)
+		}
+	}
+	if total > uint64(len(m4a)) {
+		return fmt.Errorf("fichier abime : %d echantillons annonces pour %d octets", total, len(m4a))
+	}
+	return nil
 }
 
 // esdsPisteAudio renvoie les octets de la boite esds de l'entree AAC (mp4a) :

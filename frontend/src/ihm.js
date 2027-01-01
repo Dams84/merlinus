@@ -15,8 +15,9 @@ import { fmtOctets, fmtDuree } from './format.js';
 import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
-import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { allegerArbre } from './reduire-image.js';
+import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
 import { creerLecteur, fmtTemps } from './lecteur.js';
 import { ouvrirEditeurIllustration } from './editeur-illustration.js';
@@ -1476,11 +1477,17 @@ export async function monterIHM(app) {
 
   // ---- Mes histoires (bibliotheque perso) ----
   let persoBusy = false;
+  let persoProgres = ''; // avancement de l'import en cours
   async function chargerPerso() {
     let liste = [];
-    try { liste = (await ListerHistoiresPerso()) || []; } catch (_) { liste = []; }
+    let erreur = '';
+    try { liste = (await ListerHistoiresPerso()) || []; } catch (e) { erreur = msgErreur(e); }
     try { await chargerEtats(); } catch (_) { /* etats de la boite active, best-effort */ }
     renderPerso(liste);
+    if (erreur) { // registre illisible : le dire, plutot qu'une liste vide
+      const p = document.createElement('p'); p.className = 'sync-msg err'; p.textContent = erreur;
+      q('#persoWrap').prepend(p);
+    }
   }
   // Ligne d'etat vis-a-vis de l'arbre : badge d'etat + bouton d'action sur la
   // MEME ligne (meme motif que les episodes du catalogue, .ep-badge/.ep-del...).
@@ -1541,10 +1548,10 @@ export async function monterIHM(app) {
     const wrap = q('#persoWrap'); if (!wrap) return;
     persoListe = liste;
     const imp = '<button class="dropzone" id="importBtn"' + (persoBusy ? ' disabled' : '') + '><span class="di">＋</span><span>'
-      + t('ihm_perso_import') + '</span><small>' + t('ihm_perso_import_sub') + '</small></button>';
+      + t('ihm_perso_import') + '</span><small>' + esc(texteImport()) + '</small></button>';
     wrap.innerHTML = '<div class="perso-grille">' + imp + liste.map(cartePerso).join('') + '</div>';
     const ib = wrap.querySelector('#importBtn');
-    if (ib) { ib.addEventListener('click', importerPerso); brancherFeedbackDrop(ib); }
+    if (ib) { ib.addEventListener('click', () => importerPerso()); brancherFeedbackDrop(ib); }
     if (!wrap.dataset.delegue) { // un seul jeu d'ecouteurs : les cartes sont re-rendues
       wrap.dataset.delegue = '1';
       wrap.addEventListener('click', (ev) => {
@@ -1580,7 +1587,7 @@ export async function monterIHM(app) {
     const valider = async (annuler) => {
       if (fini) return; fini = true;
       const val = (inp.value || '').trim();
-      if (!annuler && val && val !== h.titre) { try { await RenommerHistoirePerso(h.uuid, val); } catch (_) {} }
+      if (!annuler && val && val !== h.titre) { try { await RenommerHistoirePerso(h.uuid, val); } catch (e) { alert(msgErreur(e)); } }
       await chargerPerso();
     };
     inp.addEventListener('keydown', (e) => {
@@ -1589,22 +1596,31 @@ export async function monterIHM(app) {
     });
     inp.addEventListener('blur', () => valider(false));
   }
-  async function importerPerso() {
+  // Import de fichiers, par le selecteur (sans argument) ou par depot (chemins).
+  async function importerPerso(chemins) {
     if (persoBusy) return;
-    persoBusy = true; renderPerso(await safePerso()); // reflete l'etat desactive
+    // Etat desactive affiche avec la liste deja en main : la relire ici
+    // retardait l'ouverture du selecteur.
+    persoBusy = true; renderPerso(persoListe);
+    let erreur = '';
     try {
       lecteurPerso.arreter(); // un re-import ecrit peut-etre le fichier en cours de lecture
-      await ImporterHistoirePerso(); // selection multiple : importe tous les fichiers
+      const r = Array.isArray(chemins) ? await ImporterFichiersDeposes(chemins) : await ImporterHistoirePerso();
+      erreur = ((r && r.echecs) || []).map((x) => x.nom + ' : ' + msgErreur(x.erreur)).join('\n');
     } catch (e) {
-      persoBusy = false;
-      await chargerPerso();
-      alert(t('ihm_perso_import_err') + '\n' + msgErreur(e));
-      return;
+      erreur = msgErreur(e);
     }
-    persoBusy = false;
+    persoBusy = false; persoProgres = '';
     await chargerPerso();
+    if (erreur) alert(t('ihm_perso_import_err') + '\n' + erreur);
   }
-  async function safePerso() { try { return (await ListerHistoiresPerso()) || []; } catch (_) { return []; } }
+  // Avancement : sous-titre du bouton d'import, mis a jour en place.
+  function texteImport() { return persoProgres || t(persoBusy ? 'ihm_perso_import_attente' : 'ihm_perso_import_sub'); }
+  EventsOn('perso:progres', (p) => {
+    if (!p || !persoBusy) return;
+    persoProgres = t('ihm_perso_import_progres', { rang: p.rang, total: p.total, nom: p.nom });
+    const s = q('#importBtn small'); if (s) s.textContent = persoProgres;
+  });
   async function supprimerPerso(h) {
     if (!h || h.referencee) return; // bouton grise ; garde-fou cote backend aussi
     lecteurPerso.arreter(); // le fichier lu ne doit pas etre tenu ouvert (Windows)
@@ -1615,7 +1631,7 @@ export async function monterIHM(app) {
     if (!h) return;
     const res = await ouvrirEditeurIllustration({ nom: h.titre, valeur: {}, hote: q('.ihm-root') || app });
     if (!res) return;
-    try { await DefinirIllustrationPerso(h.uuid, res.image); } catch (_) {}
+    try { await DefinirIllustrationPerso(h.uuid, res.image); } catch (e) { alert(msgErreur(e)); }
     await chargerPerso();
   }
   // Un audio pousse a la boite exige une illustration : si l'histoire n'en a pas
@@ -1672,12 +1688,11 @@ export async function monterIHM(app) {
       return fait;
     });
   }
-  // Fichiers laches sur la zone perso (drop natif Wails) : le backend a importe,
-  // on rafraichit la liste ; on signale seulement un echec total.
-  EventsOn('perso:depose', (p) => {
-    chargerPerso();
-    if (p && p.erreur && !(p.importes > 0)) alert(t('ihm_perso_import_err') + '\n' + p.erreur);
-  });
+  // Fichiers laches sur la zone perso. Sous Windows, seul ce OnFileDrop COTE
+  // JAVASCRIPT installe les ecouteurs qui resolvent les chemins (celui du Go
+  // n'etait donc jamais appele). Ne se declenche que sur un element marque
+  // --wails-drop-target: drop (.dropzone).
+  OnFileDrop((_x, _y, chemins) => { if (chemins && chemins.length) importerPerso(chemins); }, true);
   // Retour visuel du survol d'un fichier, limite au bloc d'import (la zone de
   // depot reelle). Compteur enter/leave pour ignorer le bouillonnement sur les
   // enfants du bouton. La dropzone etant recreee a chaque rendu, on rebranche.
@@ -2161,5 +2176,14 @@ export async function monterIHM(app) {
   // 0 ajout / 0 retrait jusqu'a la 1re ouverture de l'onglet Boite.
   if (box() && box().mac) chargerArbre();
   majPanneauRadio();
+  // Images en taille d'origine laissees par une version anterieure : reduites
+  // une fois, par modifierTravail (seul ecrivain sur, jamais pendant une synchro).
+  for (const b of boites) {
+    if (!b.mac) continue;
+    modifierTravail(b.mac, async (a) => (await allegerArbre(a, async (n) => {
+      n._gen = { icone: ICONE_DEFAUT, couleur: COULEUR_DEFAUT };
+      n._img = await genererIllustration({ nom: n._titre || n.title, icone: ICONE_DEFAUT, couleur: COULEUR_DEFAUT });
+    })) > 0).catch((e) => journaliser('reduction des images', e));
+  }
   // Le catalogue se charge à la 1re ouverture de son onglet (voir show()).
 }

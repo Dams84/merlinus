@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"regexp"
@@ -25,9 +26,9 @@ import (
 // comptent pas : exports backups/ (jamais relus par l'app), suivis.json
 // (annuaire d'identites catalogue, qui ne fait que grandir), ecoutes.json ;
 // sinon un contenu retire resterait des jours, voire pour toujours. La
-// recherche est textuelle (pas de decodage JSON) : un fichier mal forme protege
-// quand meme ce qu'il cite. Un fichier de reference present mais ILLISIBLE
-// annule toute la purge de la bibliotheque.
+// recherche est textuelle. Un fichier de reference present mais ILLISIBLE ou
+// ABIME (JSON invalide, ex. rempli de zeros apres une coupure) annule toute la
+// purge de la bibliotheque : on ne sait plus ce qu'il citait.
 
 // plafondCacheCatalogue : taille maximale de cache/catalogue (images
 // re-telechargeables).
@@ -38,7 +39,11 @@ var reUUIDTexte = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 // menageDemarrage lance les deux menages ; un echec est journalise, jamais
 // bloquant.
 func (a *App) menageDemarrage() {
-	if n, o, err := purgerBibliotheque(); err != nil {
+	a.assurerSecoursPerso()
+	a.muImport.Lock() // un import copie l'audio avant de l'inscrire au registre
+	n, o, err := purgerBibliotheque()
+	a.muImport.Unlock()
+	if err != nil {
 		log.Printf("menage : bibliotheque non purgee (%v)", err)
 	} else if n > 0 {
 		log.Printf("menage : %d media(s) non reference(s) supprime(s) de la bibliotheque (%s)", n, moLisible(o))
@@ -68,7 +73,7 @@ func fichiersJSON(rel string) []string {
 // fichiersVivants : les fichiers qui decrivent ce qui est, ou sera, sur une
 // boite (chemins relatifs au store, existants ou non).
 func fichiersVivants() []string {
-	out := []string{ficPerso}
+	out := []string{ficPerso, ficPersoSecours}
 	for _, k := range store.SousDossiers("travail/boites") {
 		d := "travail/boites/" + k
 		out = append(out, d+"/travail.json")
@@ -86,7 +91,7 @@ func fichiersVivants() []string {
 
 // referencesBibliotheque : ensemble (minuscules) des uuid cites par les fichiers
 // vivants. Un fichier absent ne cite rien ; erreur des qu'un fichier present ne
-// se lit pas.
+// se lit pas ou n'est pas du JSON valide.
 func referencesBibliotheque() (map[string]bool, error) {
 	refs := map[string]bool{}
 	for _, f := range fichiersVivants() {
@@ -96,6 +101,9 @@ func referencesBibliotheque() (map[string]bool, error) {
 		data, err := store.Load(f)
 		if err != nil {
 			return nil, fmt.Errorf("%s illisible : %w", f, err)
+		}
+		if !json.Valid(data) {
+			return nil, fmt.Errorf("%s abime (JSON invalide)", f)
 		}
 		for _, u := range reUUIDTexte.FindAll(data, -1) {
 			refs[strings.ToLower(string(u))] = true

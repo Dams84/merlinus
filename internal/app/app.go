@@ -128,6 +128,8 @@ type App struct {
 	muSuivis   sync.Mutex // suivis-<mac>.json
 	muPerso    sync.Mutex // perso.json
 
+	muImport sync.Mutex // un seul import de fichiers locaux a la fois
+
 	sonde joignabilite // delai de detection vu par EtatBoite (sous connMu)
 
 	version string // version de l'application (voir version.go)
@@ -152,8 +154,6 @@ func (a *App) startup(ctx context.Context) {
 	// Menage local (bibliotheque orpheline, cache d'images plafonne) : avant que
 	// l'IHM ne puisse lancer un telechargement.
 	a.menageDemarrage()
-	// Fichiers laches sur la zone "Mes histoires" : import direct par chemin.
-	wailsruntime.OnFileDrop(ctx, a.onFileDrop)
 }
 
 // ComptePret est le payload de l'evenement de fin d'accueil.
