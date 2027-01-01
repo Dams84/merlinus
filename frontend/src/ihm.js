@@ -1845,21 +1845,26 @@ export async function monterIHM(app) {
       else if (a === 'suppr') supprimerDossier(id);
     });
 
+    // Maj : toute la plage depuis la derniere histoire cochee.
+    const cocher = (h, oui, plage) => {
+      const i = persoVisibles.indexOf(h), j = plage ? persoVisibles.findIndex((x) => x.uuid === dernierCoche) : -1;
+      for (const x of j < 0 ? [h] : persoVisibles.slice(Math.min(i, j), Math.max(i, j) + 1)) { if (oui) persoSel.add(x.uuid); else persoSel.delete(x.uuid); }
+      dernierCoche = h.uuid;
+      majSelection();
+    };
+    // Ctrl (Cmd sur Mac) ou Maj + clic n'importe ou sur une histoire la
+    // selectionne, boutons compris. La case garde son propre clic (sinon le
+    // libelle compterait double), le champ de renommage aussi.
+    const selDirecte = (ev) => (ev.ctrlKey || ev.metaKey || ev.shiftKey) && !!ev.target.closest('[data-uuid]') && !ev.target.closest('.perso-case, .perso-rename');
+    wrap.addEventListener('mousedown', (ev) => { if (selDirecte(ev)) ev.preventDefault(); }); // pas de texte surligne
     wrap.addEventListener('click', async (ev) => {
       if (ev.target.closest('[data-import]')) { importerPerso(); return; }
       const c = ev.target.closest('[data-uuid]'); if (!c) return;
       const uuid = c.getAttribute('data-uuid');
       const h = persoListe.find((x) => x.uuid === uuid); if (!h) return;
       const coche = ev.target.closest('[data-sel]');
-      if (coche) {
-        // Maj : toute la plage depuis la derniere case touchee.
-        const i = persoVisibles.indexOf(h), j = ev.shiftKey ? persoVisibles.findIndex((x) => x.uuid === dernierCoche) : -1;
-        const plage = j < 0 ? [h] : persoVisibles.slice(Math.min(i, j), Math.max(i, j) + 1);
-        for (const x of plage) { if (coche.checked) persoSel.add(x.uuid); else persoSel.delete(x.uuid); }
-        dernierCoche = uuid;
-        majSelection();
-        return;
-      }
+      if (coche) { cocher(h, coche.checked, ev.shiftKey); return; }
+      if (selDirecte(ev)) { cocher(h, ev.shiftKey || !persoSel.has(uuid), ev.shiftKey); return; }
       const act = ev.target.closest('[data-act]');
       if (act && act.dataset.act !== 'menu') { ev.stopPropagation(); actionArbrePerso(h, act.dataset.act, act); return; }
       if (act) {
