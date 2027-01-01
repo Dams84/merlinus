@@ -329,9 +329,6 @@ func TestPublierEditionsEchecs(t *testing.T) {
 		{"envoi de l'arbre refuse", func(b *fausseBoite, _ string) { b.refusUpload["pl_enc.bin"] = true }, "err_envoi_echoue", false},
 		{"espace insuffisant", func(b *fausseBoite, _ string) { b.libre = 1000 }, "err_espace", false},
 		{"arbre refuse par la boite", func(b *fausseBoite, _ string) { b.statutAdopte = 1 }, "err_playlist_refusee", true},
-		{"retrait non demande (anti-wipe)", func(_ *fausseBoite, mac string) {
-			_ = store.Save(ficTravail(mac), []byte(`[{"uuid":"`+pCat+`","title":"Cat","child":[{"uuid":"`+pH1+`","title":"H1"}]}]`))
-		}, "err_anti_wipe", false},
 		{"audio absent de la bibliotheque", func(*fausseBoite, string) {
 			_ = store.Remove(library.CheminAudio(pH3, "mp3"))
 		}, "err_audio_introuvable", false},

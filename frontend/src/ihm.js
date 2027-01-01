@@ -16,7 +16,7 @@ import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
 import { gererFenetre, confirmer, annoncer } from './fenetre.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
@@ -186,6 +186,8 @@ function shell() {
               <ol><li>${t('ihm_boite_hint_1')}</li><li>${t('ihm_boite_hint_2')}</li>
                 <li>${t('ihm_boite_hint_3')}</li><li>${t('ihm_boite_hint_4')}</li></ol></div>
             <div class="box-options">
+              <button class="opt-btn" id="retablirBtn" type="button" aria-describedby="retablirAide">${t('ihm_boite_retablir')}</button>
+              <p class="opt-aide" id="retablirAide">${t('ihm_boite_retablir_aide')}</p>
               <button class="opt-btn" id="optHoraires" type="button">${t('ihm_boite_opt_horaires')}</button>
             </div>
           </div>
@@ -623,6 +625,8 @@ export async function monterIHM(app) {
     const rien = !!(b && b.editions === false);
     const sb = q('#syncBtn');
     if (sb) { sb.disabled = syncEnCours || !c || trop || rien; sb.title = rien && c ? t('ihm_sync_rien') : ''; }
+    // Utile meme sans edition en attente : c'est la boite qui a change.
+    const ra = q('#retablirBtn'); if (ra) ra.disabled = syncEnCours || !c || trop;
     const ow = q('#optWifi'); if (ow) ow.disabled = syncEnCours || !c; // Wi-Fi : boite en AP requise
     const oh = q('#optHoraires'); if (oh) oh.disabled = syncEnCours || !c; // Horaires : boite en AP requise
     // Restauration : boite en AP requise ; simple suppression : toujours possible.
@@ -1837,8 +1841,16 @@ export async function monterIHM(app) {
   }
   function cacherProgres() { const prog = q('#syncProg'); if (prog) prog.hidden = true; }
 
-  q('#syncBtn').addEventListener('click', async function () {
-    const btn = this;
+  // phraseBilan : ce que la fusion avec la boite a change (evenement sync:bilan).
+  function phraseBilan(m) {
+    return [['retablies', 'ihm_bilan_retab'], ['nouveautes', 'ihm_bilan_nouv'], ['retirees', 'ihm_bilan_retir']]
+      .filter(([k]) => m && m[k] > 0)
+      .map(([k, cle]) => plur(m[k], cle + '_un', cle + '_n')).join(' ');
+  }
+  // lancerSync : publication vers la boite active, par l'un des deux boutons.
+  // retablir : remettre aussi les ajouts effaces par l'app officielle.
+  async function lancerSync(retablir) {
+    const btn = q('#syncBtn'); // porte l'etat de la synchro dans les deux cas
     const b = box();
     syncEnCours = true; majEtatBoutons();
     let libererSync;
@@ -1850,13 +1862,18 @@ export async function monterIHM(app) {
     q('#boxCats').classList.add('tree-lock'); // pas d'edition de l'arbre pendant la synchro
     pausePoll(); // le ping recurrent doit s'arreter pendant la synchro (socket mono-usage)
     const off = EventsOn('sync:progres', (m) => { if (m) majProgres(m.libelle, m.pct, m); });
+    let bilan = null;
+    const offBilan = EventsOn('sync:bilan', (m) => { bilan = m; });
     try {
-      await PublierEditions(b.mac);
+      await (retablir ? RetablirAjouts : PublierEditions)(b.mac);
       majProgres(t('ihm_sync_done'), 100);
       btn.textContent = t('ihm_boite_sync_done');
       let reste = false;
       try { reste = await EffacementsEnAttente(b.mac); } catch (_) { /* simple information */ }
-      afficheMsg(t(reste ? 'ihm_sync_menage' : 'ihm_sync_done'), reste ? 'err' : 'ok');
+      const fait = retablir && !(bilan && bilan.retablies) ? 'ihm_retablir_rien' : 'ihm_sync_done';
+      const suite = phraseBilan(bilan);
+      const titre = t(reste ? 'ihm_sync_menage' : fait);
+      afficheMsg(suite ? titre.replace(/\.?$/, '. ') + suite : titre, reste ? 'err' : 'ok');
       arbreMac = null; chargerArbre(true); // le travail est soldé : on recharge l'arbre publié
       rechargerStockageRegistre(b); // jauge : espace releve en fin de publication
       await rafraichirEtats(); // maj tags catalogue/perso ("A synchroniser" -> "Sur la boite")
@@ -1865,7 +1882,7 @@ export async function monterIHM(app) {
       btn.textContent = '✗ ' + t('ihm_boite_sync');
       afficheMsg(msgErreur(e), 'err');
     } finally {
-      off();
+      off(); offBilan();
       q('#boxCats').classList.remove('tree-lock');
       app.classList.remove('sync-lock');
       syncEnCours = false;
@@ -1873,7 +1890,9 @@ export async function monterIHM(app) {
       resumePoll();
       setTimeout(() => { cacherProgres(); btn.textContent = t('ihm_boite_sync'); majEtatBoutons(); }, 2500);
     }
-  });
+  }
+  q('#syncBtn').addEventListener('click', () => lancerSync(false));
+  q('#retablirBtn').addEventListener('click', () => lancerSync(true));
   function resumePoll() { demarrerPoll(); }
   // Pendant la synchro, aucune edition du travail : la publication l'a lu au
   // debut et le soldera a la fin. Les boutons d'edition du catalogue et de Mes
