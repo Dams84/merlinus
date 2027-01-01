@@ -45,6 +45,7 @@ type fausseBoite struct {
 	surGet       func(nom string)      // appele a chaque GetFile (effets de bord pendant la sequence)
 	surUpload    func(nom string)      // appele a chaque fichier recu
 	ecoutes      []byte                // historique (get_listening.cmd) ; nil = vide (reponse "02")
+	pings        int                   // op2 recus
 	sansMAC      bool                  // op30 repond trop court
 	firmware     []byte                // reponse de op5 (defaut : 2.1.23)
 	heure        int64                 // horloge (op27 / set_time.cmd), heure murale
@@ -184,7 +185,10 @@ func (b *fausseBoite) servir(conn net.Conn) bool {
 	switch op {
 	case protocol.OpBattery:
 		return b.repondre(conn, op, []byte{80, 0})
-	case protocol.OpPing, protocol.OpEndSync:
+	case protocol.OpPing:
+		b.pings++
+		return b.repondre(conn, op, nil)
+	case protocol.OpEndSync:
 		return b.repondre(conn, op, nil)
 	case protocol.OpSizeAvailable:
 		return b.repondre(conn, op, binary.LittleEndian.AppendUint32(nil, b.libre))

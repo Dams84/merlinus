@@ -180,3 +180,18 @@ func TestRelanceEnvoieDAbordCeQuiManque(t *testing.T) {
 		t.Error("liste incomplete")
 	}
 }
+
+// Un gros envoi donne des signes de vie reguliers a la boite.
+func TestSigneDeViePendantEnvoi(t *testing.T) {
+	defaut := intervalleSigne
+	intervalleSigne = 0
+	t.Cleanup(func() { intervalleSigne = defaut })
+	mac := boiteVierge(t, "02:00:00:00:60:05")
+	b, _ := preparerGrosEnvoi(t, mac, 5)
+	if err := NewApp().publierEditions(b.connecter(), mac); err != nil {
+		t.Fatal(err)
+	}
+	if b.pings < 10 {
+		t.Errorf("%d signes de vie pour 11 fichiers", b.pings)
+	}
+}

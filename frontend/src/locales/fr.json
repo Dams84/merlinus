@@ -389,7 +389,7 @@
   "prog_envoi_images": "Envoi des images",
   "prog_envoi_histoires": "Envoi des histoires",
   "prog_deja_sur_boite": "Déjà sur la boîte (reprise)",
-  "prog_attente_boite": "Liaison coupée. Remets la boîte en mode synchronisation et vérifie son Wi-Fi : l'envoi reprendra tout seul",
+  "prog_attente_boite": "Liaison coupée. Relance le transfert sur la boîte (appui long) et reconnecte-toi à son Wi-Fi : l'envoi reprendra tout seul",
   "prog_finalisation": "Finalisation",
   "prog_liberation": "Libération de l'espace",
   "prog_wifi_envoi": "Envoi de la configuration Wi-Fi",
