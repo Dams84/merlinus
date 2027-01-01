@@ -38,6 +38,9 @@ type HistoirePerso struct {
 	// Referencee : l'histoire est presente dans l'arbre de travail d'une boite
 	// (calcule, non persiste). Quand vrai, la suppression est interdite.
 	Referencee bool `json:"referencee"`
+	// Dossier : id du dossier de rangement, vide = a ranger (calcule depuis
+	// persodossiers.go, non persiste ici).
+	Dossier string `json:"dossier,omitempty"`
 }
 
 // persoReferencees collecte les uuids d'histoires presentes dans un arbre de
@@ -138,7 +141,14 @@ func (a *App) ListerHistoiresPerso() ([]HistoirePerso, error) {
 		return nil, err
 	}
 	ref := a.persoReferencees()
+	a.muPerso.Lock()
+	dos, err := lireDossiers()
+	a.muPerso.Unlock()
+	if err != nil { // signale par ListerDossiersPerso ; les histoires restent visibles
+		dos = &registreDossiers{}
+	}
 	for i := range l {
+		l[i].Dossier = dos.Rangement[l[i].UUID]
 		l[i].Img = imgDataURL(l[i].UUID)
 		l[i].Duree = library.DureeAudio(l[i].UUID)
 		l[i].Referencee = ref[l[i].UUID]
@@ -183,6 +193,7 @@ func (a *App) ImporterFichiersDeposes(chemins []string) (ResultatImport, error) 
 // ResultatImport : issue d'un import de plusieurs fichiers.
 type ResultatImport struct {
 	Importes int           `json:"importes"`
+	UUIDs    []string      `json:"uuids"` // histoires importees, pour les ranger
 	Echecs   []EchecImport `json:"echecs"`
 }
 
@@ -200,7 +211,7 @@ const evtImport = "perso:progres"
 func (a *App) importerFichiers(chemins []string) (ResultatImport, error) {
 	a.muImport.Lock()
 	defer a.muImport.Unlock()
-	r := ResultatImport{Echecs: []EchecImport{}}
+	r := ResultatImport{UUIDs: []string{}, Echecs: []EchecImport{}}
 	// Registre illisible : refuser avant de copier quoi que ce soit.
 	if _, err := a.lirePerso(); err != nil {
 		return r, err
@@ -210,12 +221,14 @@ func (a *App) importerFichiers(chemins []string) (ResultatImport, error) {
 		if a.ctx != nil {
 			wailsruntime.EventsEmit(a.ctx, evtImport, map[string]any{"rang": i + 1, "total": len(chemins), "nom": nom})
 		}
-		if err := a.importerChemin(c); err != nil {
+		u, err := a.importerChemin(c)
+		if err != nil {
 			log.Printf("import : %s : %v", nom, err)
 			r.Echecs = append(r.Echecs, EchecImport{Nom: nom, Erreur: err.Error()})
 			continue
 		}
 		r.Importes++
+		r.UUIDs = append(r.UUIDs, u)
 	}
 	return r, nil
 }
@@ -223,8 +236,8 @@ func (a *App) importerFichiers(chemins []string) (ResultatImport, error) {
 // importerChemin importe un fichier audio local (chemin absolu) dans la
 // bibliotheque et le registre perso. Dedup par uuid (meme contenu) : met a jour
 // l'entree existante en conservant sa date. Un fichier qui ferait paniquer un
-// decodeur est refuse, sans arreter l'application.
-func (a *App) importerChemin(chemin string) (err error) {
+// decodeur est refuse, sans arreter l'application. Renvoie l'uuid de l'histoire.
+func (a *App) importerChemin(chemin string) (uuid string, err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			log.Printf("import : panique sur %s : %v\n%s", filepath.Base(chemin), e, debug.Stack())
@@ -232,34 +245,34 @@ func (a *App) importerChemin(chemin string) (err error) {
 		}
 	}()
 	if !extAudioPerso(chemin) {
-		return errIHM("err_perso_format")
+		return "", errIHM("err_perso_format")
 	}
 	st, err := os.Stat(chemin)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if st.Size() > tailleMaxImport {
-		return errIHM("err_perso_trop_gros", "tailleOctets", st.Size(), "maxOctets", int64(tailleMaxImport))
+		return "", errIHM("err_perso_trop_gros", "tailleOctets", st.Size(), "maxOctets", int64(tailleMaxImport))
 	}
 	imp, err := library.ImporterAudioLocal(chemin)
 	if err != nil {
-		return err
+		return "", err
 	}
 	a.muPerso.Lock()
 	defer a.muPerso.Unlock()
 	l, err := a.lirePerso()
 	if err != nil {
-		return err
+		return "", err
 	}
 	h := HistoirePerso{UUID: imp.UUID, Titre: imp.Titre, Ext: imp.Ext, Taille: imp.Taille, Cover: imp.CoverPresente, Ajout: time.Now().Unix()}
 	for i := range l {
 		if l[i].UUID == imp.UUID {
 			h.Ajout = l[i].Ajout
 			l[i] = h
-			return a.ecrirePerso(l)
+			return h.UUID, a.ecrirePerso(l)
 		}
 	}
-	return a.ecrirePerso(append(l, h))
+	return h.UUID, a.ecrirePerso(append(l, h))
 }
 
 // tailleMaxImport : meme plafond que les audios telecharges (library). Le
@@ -324,7 +337,13 @@ func (a *App) SupprimerHistoirePerso(uuid string) error {
 			out = append(out, h)
 		}
 	}
-	return a.ecrirePerso(out)
+	if err := a.ecrirePerso(out); err != nil {
+		return err
+	}
+	if err := modifierDossiersVerrouille(func(r *registreDossiers) error { delete(r.Rangement, uuid); return nil }); err != nil {
+		log.Printf("dossiers perso : rangement de %s non retire (%v)", uuid, err)
+	}
+	return nil
 }
 
 // DefinirIllustrationPerso remplace l'illustration d'une histoire par l'image

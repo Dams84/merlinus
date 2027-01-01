@@ -15,8 +15,10 @@ import { fmtOctets, fmtDuree } from './format.js';
 import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
 import { gererFenetre, confirmer, annoncer } from './fenetre.js';
+import { ouvrirMenu } from './menu.js';
+import { TOUTES, A_RANGER, FILTRES, TRIS, ordonner, dansDossier, selectionner } from './bibliotheque.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
@@ -152,10 +154,32 @@ function shell() {
         <div id="catDetail" class="detail" hidden></div>
       </section>
       <section class="view" id="histoires" role="tabpanel">
-        <h1 class="page-title">${t('ihm_perso_titre')}</h1>
-        <p class="lead">${t('ihm_perso_lead')}</p>
-        <div class="sync-msg err" id="persoMsg" role="alert" hidden></div>
-        <div id="persoWrap"></div>
+        <div class="perso-page">
+          <aside class="perso-dossiers" id="persoDossiers" aria-label="${t('ihm_perso_dossiers')}"></aside>
+          <div class="perso-corps">
+            <div class="perso-barre">
+              <div class="search">
+                ${icone('search', 'mag')}
+                <input id="persoCherche" type="search" placeholder="${t('ihm_perso_cherche')}" aria-label="${t('ihm_perso_cherche')}">
+                <button class="search-clear" id="persoChercheVide" type="button" hidden aria-label="${t('ihm_cat_search_clear')}">${icone('x')}</button></div>
+              <label class="perso-tri">${icone('arrow-up-down')}<select id="persoTri" aria-label="${t('ihm_perso_tri')}">
+                <option value="recent">${t('ihm_perso_tri_recent')}</option>
+                <option value="titre">${t('ihm_perso_tri_titre')}</option>
+                <option value="duree">${t('ihm_perso_tri_duree')}</option></select></label>
+              <div class="seg" id="persoVue" role="group" aria-label="${t('ihm_perso_vue')}">
+                <button type="button" data-vue="cartes">${icone('layout-grid')}${t('ihm_perso_vue_cartes')}</button>
+                <button type="button" data-vue="liste">${icone('list')}${t('ihm_perso_vue_liste')}</button></div>
+              <button class="perso-import" id="importBtn" type="button" title="${t('ihm_perso_import_sub')}">${icone('plus')}${t('ihm_perso_importer')}</button>
+            </div>
+            <div class="sync-msg err" id="persoMsg" role="alert" hidden></div>
+            <div class="sync-msg" id="persoProg" role="status" hidden></div>
+            <div class="perso-tete"><h1 id="persoTitre"></h1><span class="perso-nb" id="persoNb" aria-live="polite"></span>
+              <button class="ep-del" id="persoDosMenu" type="button" aria-label="${t('ihm_dossier_actions')}" title="${t('ihm_dossier_actions')}" hidden>${icone('ellipsis-vertical')}</button></div>
+            <div class="perso-filtres" id="persoFiltres" role="group" aria-label="${t('ihm_perso_filtrer')}"></div>
+            <div id="persoWrap"></div>
+            <div class="perso-sel" id="persoSel" role="region" aria-label="${t('ihm_perso_sel_region')}" hidden></div>
+          </div>
+        </div>
       </section>
       <section class="view" id="boite" role="tabpanel">
         <h1 class="page-title" id="boitePageTitre">${t('ihm_boite_titre', { name: '' })}</h1>
@@ -1556,13 +1580,25 @@ export async function monterIHM(app) {
   // ---- Mes histoires (bibliotheque perso) ----
   let persoBusy = false;
   let persoProgres = ''; // avancement de l'import en cours
+  let persoDossiers = [];
+  // Vue courante ; l'affichage et le tri sont retenus d'un lancement a l'autre.
+  const memoire = (cle, permis, defaut) => { try { const v = localStorage.getItem(cle); return permis.includes(v) ? v : defaut; } catch (_) { return defaut; } };
+  const retenir = (cle, v) => { try { localStorage.setItem(cle, v); } catch (_) { /* pour la session */ } };
+  const CLE_VUE = 'merlinus.perso.vue', CLE_TRI = 'merlinus.perso.tri';
+  const persoVue = {
+    recherche: '', dossier: TOUTES, filtre: 'tout',
+    tri: memoire(CLE_TRI, Object.keys(TRIS), 'recent'), mode: memoire(CLE_VUE, ['cartes', 'liste'], 'cartes'),
+  };
   async function chargerPerso() {
-    let liste = [];
-    let erreur = '';
-    try { liste = (await ListerHistoiresPerso()) || []; } catch (e) { erreur = msgErreur(e); }
+    let liste = [], dossiers = [];
+    const erreurs = [];
+    try { liste = (await ListerHistoiresPerso()) || []; } catch (e) { erreurs.push(msgErreur(e)); }
+    try { dossiers = (await ListerDossiersPerso()) || []; } catch (e) { erreurs.push(msgErreur(e)); }
     try { await chargerEtats(); } catch (_) { /* etats de la boite active, best-effort */ }
-    renderPerso(liste);
-    if (erreur) msgPerso(erreur); // registre illisible : le dire, plutot qu'une liste vide
+    persoListe = liste;
+    persoDossiers = ordonner(dossiers);
+    renderPerso();
+    if (erreurs.length) msgPerso(erreurs.join('\n')); // registre illisible : le dire, plutot qu'une liste vide
   }
   // Message de la vue "Mes histoires", dans cette vue (#syncMsg est sur un autre onglet).
   function msgPerso(txt) { const m = q('#persoMsg'); m.hidden = !txt; m.textContent = txt || ''; }
@@ -1578,85 +1614,292 @@ export async function monterIHM(app) {
     if (etat === 'suppr') return ligne('<span class="ep-badge suppr">' + t('ihm_etat_suppr') + '</span>' + undo);
     return ligne('<button class="ep-add" data-act="arbre-add">' + t('ihm_add') + '</button>');
   }
-  // Cartes "Mes histoires" : meme gabarit que les episodes du catalogue
-  // (.ep-card : vignette + bouton lecture + duree + favori, titre, pied d'etat),
-  // plus les outils perso (renommer, illustrer, supprimer) au survol.
+  // Une histoire est rendue en carte (.ep-card) ou en ligne de tableau, avec les
+  // memes commandes reperees par data-act. Les elements sont gardes tant que leur
+  // HTML ne change pas : chercher ou trier ne redecode pas toutes les images.
   let persoListe = [];
-  const cartePersoDe = (u) => {
-    const w = q('#persoWrap');
-    return w ? w.querySelector('.ep-card[data-uuid="' + (window.CSS && CSS.escape ? CSS.escape(u) : u) + '"]') : null;
+  const persoCache = new Map(); // uuid -> { html, el }
+  const cartePersoDe = (u) => { const c = persoCache.get(u); return c && c.el.isConnected ? c.el : null; };
+  const elementPerso = (h) => {
+    const html = (persoVue.mode === 'liste' ? lignePerso : cartePerso)(h, persoListe.indexOf(h));
+    const deja = persoCache.get(h.uuid);
+    if (deja && deja.html === html) return deja.el;
+    const tpl = document.createElement('template'); tpl.innerHTML = html;
+    const el = tpl.content.firstElementChild;
+    persoCache.set(h.uuid, { html, el });
+    return el;
   };
   const invaliderPerso = (u) => {
-    const el = cartePersoDe(u); const i = persoListe.findIndex((x) => x.uuid === u);
-    if (el && i >= 0) el.outerHTML = cartePerso(persoListe[i], i);
+    const avant = cartePersoDe(u); const h = persoListe.find((x) => x.uuid === u);
+    if (!avant || !h) return;
+    persoCache.delete(u);
+    avant.replaceWith(elementPerso(h));
+    majSelection();
   };
   // Lecteur unique de la vue (cle = uuid) ; audio servi par /biblioaudio.
   const lecteurPerso = creerLecteur({
     carteDe: cartePersoDe, invalider: invaliderPerso,
     onErreur: () => msgPerso(t('ihm_player_erreur')),
   });
-  function dateAjoutPerso(s) {
+  function jourAjout(s) {
     if (!s) return '';
-    try { return t('ihm_perso_ajoutee', { d: new Date(s * 1000).toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) }); } catch (_) { return ''; }
+    try { return new Date(s * 1000).toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return ''; }
   }
+  const dateAjoutPerso = (s) => (s ? t('ihm_perso_ajoutee', { d: jourAjout(s) }) : '');
+  const caseSel = (h) => '<label class="perso-case"><input type="checkbox" data-sel aria-label="' + escAttr(t('ihm_perso_sel_un', { nom: h.titre })) + '"></label>';
+  const boutonMenu = (h) => '<button class="ep-del" type="button" data-act="menu" aria-haspopup="menu" aria-label="' + escAttr(t('ihm_perso_actions', { nom: h.titre })) + '">' + icone('ellipsis-vertical') + '</button>';
+  const visuelPerso = (h, i) => (h.img
+    ? '<div class="ep-vis"><img class="net" loading="lazy" decoding="async" src="' + escAttr(h.img) + '" alt="">'
+    : '<div class="ep-vis" style="background:' + GRADS[i % GRADS.length] + '"><span class="ph">🎙️</span>');
+  const favPerso = (h) => (estFavori(h.uuid) ? '<span class="ep-fav" title="' + escAttr(t('ihm_fav_titre')) + '">♥</span>' : '');
+  const metaPerso = (h) => esc((h.ext || '').toUpperCase() + (h.taille ? ' · ' + fmtOctets(h.taille) : ''));
   function cartePerso(h, i) {
-    const etat = etatUUID(h.uuid);
-    const actif = lecteurPerso.actif(h.uuid);
-    const vis = h.img
-      ? '<img class="net" loading="lazy" decoding="async" src="' + h.img + '" alt="">'
-      : '<span class="ph">🎙️</span>';
-    const fond = h.img ? '' : ' style="background:' + GRADS[i % GRADS.length] + '"';
-    const fav = estFavori(h.uuid) ? '<span class="ep-fav" title="' + escAttr(t('ihm_fav_titre')) + '">♥</span>' : '';
-    const duree = h.duree ? '<span class="ep-duree">' + fmtTemps(h.duree) + '</span>' : '';
-    const meta = esc((h.ext || '').toUpperCase() + (h.taille ? ' · ' + fmtOctets(h.taille) : ''));
-    return '<article class="ep-card perso' + (actif ? ' joue' : '') + '" data-uuid="' + escAttr(h.uuid) + '">'
-      + '<div class="ep-vis-wrap"><div class="ep-vis"' + fond + '>' + vis + fav + duree + '</div>' + lecteurPerso.bouton(h.uuid, true) + '</div>'
-      + '<div class="perso-tools">'
-        + '<button class="perso-tool" data-act="renom" title="' + t('ihm_perso_renommer') + '" aria-label="' + t('ihm_perso_renommer') + '">' + icone('pencil') + '</button>'
-        + '<button class="perso-tool" data-act="illus" title="' + t('ihm_perso_illustrer') + '" aria-label="' + t('ihm_perso_illustrer') + '">' + icone('image') + '</button>'
-        + '<button class="perso-tool" data-act="suppr"' + (h.referencee ? ' disabled' : '') + ' title="' + (h.referencee ? t('ihm_perso_suppr_ref') : t('ihm_perso_suppr')) + '" aria-label="' + t('ihm_perso_suppr') + '">' + icone('trash-2') + '</button>'
-      + '</div>'
-      + '<div class="ep-txt"><b>' + esc(h.titre) + '</b><span class="ep-date">' + esc(dateAjoutPerso(h.ajout)) + '</span>'
-      + '<span class="ep-meta">' + meta + '</span></div>'
+    return '<article class="ep-card perso' + (lecteurPerso.actif(h.uuid) ? ' joue' : '') + '" data-uuid="' + escAttr(h.uuid) + '">'
+      + '<div class="ep-vis-wrap">' + visuelPerso(h, i) + favPerso(h) + (h.duree ? '<span class="ep-duree">' + fmtTemps(h.duree) + '</span>' : '') + '</div>'
+      + caseSel(h) + lecteurPerso.bouton(h.uuid, true) + '</div>'
+      + '<div class="ep-txt" title="' + escAttr(h.titre + '\n' + dateAjoutPerso(h.ajout)) + '"><b>' + esc(h.titre) + '</b></div>'
       + lecteurPerso.progres(h.uuid, h.duree)
-      + '<div class="ep-pied">' + ligneArbrePerso(etat) + '</div></article>';
+      + '<div class="ep-pied">' + ligneArbrePerso(etatUUID(h.uuid)) + boutonMenu(h) + '</div></article>';
   }
-  function renderPerso(liste) {
-    const wrap = q('#persoWrap'); if (!wrap) return;
-    persoListe = liste;
-    const imp = '<button class="dropzone" id="importBtn"' + (persoBusy ? ' disabled' : '') + '><span class="di">＋</span><span>'
-      + t('ihm_perso_import') + '</span><small>' + esc(texteImport()) + '</small></button>';
-    wrap.innerHTML = '<div class="perso-grille">' + imp + liste.map(cartePerso).join('') + '</div>';
-    const ib = wrap.querySelector('#importBtn');
-    if (ib) { ib.addEventListener('click', () => importerPerso()); brancherFeedbackDrop(ib); }
-    if (!wrap.dataset.delegue) { // un seul jeu d'ecouteurs : les cartes sont re-rendues
-      wrap.dataset.delegue = '1';
-      wrap.addEventListener('click', (ev) => {
-        const c = ev.target.closest('.ep-card'); if (!c) return;
-        const uuid = c.getAttribute('data-uuid');
-        const h = persoListe.find((x) => x.uuid === uuid); if (!h) return;
-        const act = ev.target.closest('[data-act]');
-        if (act) {
-          ev.stopPropagation();
-          const a = act.getAttribute('data-act');
-          if (a === 'renom') renommerPerso(h, c);
-          else if (a === 'illus') illustrerPerso(h);
-          else if (a === 'suppr') supprimerPerso(h);
-          else actionArbrePerso(h, a, act);
-          return;
-        }
-        if (ev.target.closest('.ep-play')) { lecteurPerso.basculer(uuid, 'biblioaudio/' + encodeURIComponent(uuid)); return; }
-        const bar = ev.target.closest('.track-bar');
-        if (bar) lecteurPerso.chercher(bar, ev.clientX);
-      });
-      wrap.addEventListener('keydown', (ev) => lecteurPerso.clavier(ev));
+  function lignePerso(h, i) {
+    return '<tr class="perso-ligne' + (lecteurPerso.actif(h.uuid) ? ' joue' : '') + '" data-uuid="' + escAttr(h.uuid) + '"><td>' + caseSel(h) + '</td>'
+      + '<td><div class="perso-nom">' + lecteurPerso.bouton(h.uuid, true) + visuelPerso(h, i) + '</div>'
+        + '<div class="ep-txt"><b title="' + escAttr(h.titre) + '">' + esc(h.titre) + '</b>' + lecteurPerso.progres(h.uuid, h.duree) + '</div>' + favPerso(h) + '</div></td>'
+      + '<td class="num">' + (h.duree ? fmtTemps(h.duree) : '') + '</td><td class="num att">' + metaPerso(h) + '</td>'
+      + '<td class="att">' + esc(jourAjout(h.ajout)) + '</td>'
+      + '<td><div class="ep-pied">' + ligneArbrePerso(etatUUID(h.uuid)) + boutonMenu(h) + '</div></td></tr>';
+  }
+
+  // Selection : toujours une partie de ce qui est affiche, pour qu'une action
+  // groupee ne touche jamais une histoire que l'on ne voit pas.
+  const persoSel = new Set();
+  let persoVisibles = [];
+  let dernierCoche = ''; // depart d'une selection avec Maj
+  const choisies = () => persoVisibles.filter((h) => persoSel.has(h.uuid));
+  function majSelection() {
+    for (const h of persoVisibles) {
+      const el = cartePersoDe(h.uuid); if (!el) continue;
+      const oui = persoSel.has(h.uuid);
+      el.classList.toggle('choisie', oui);
+      el.querySelector('[data-sel]').checked = oui;
     }
+    const n = choisies().length;
+    const tout = q('#persoTout');
+    if (tout) { tout.checked = n > 0 && n === persoVisibles.length; tout.indeterminate = n > 0 && n < persoVisibles.length; }
+    const bar = q('#persoSel'); bar.hidden = !n;
+    if (!n) { bar.innerHTML = ''; return; }
+    const l = choisies();
+    const btn = (act, ico, cle, actif) => '<button type="button" data-lot="' + act + '"' + (actif ? '' : ' disabled') + '>' + icone(ico) + t(cle) + '</button>';
+    bar.innerHTML = '<b>' + plur(n, 'ihm_perso_sel_nb_un', 'ihm_perso_sel_nb_n') + '</b>'
+      + btn('tout', 'list-checks', 'ihm_perso_sel_tout', n < persoVisibles.length)
+      + btn('ranger', 'folder', 'ihm_perso_ranger', true)
+      + btn('ajouter', 'plus', 'ihm_perso_sel_ajouter', l.some((h) => etatUUID(h.uuid) === ''))
+      + btn('retirer', 'undo-2', 'ihm_perso_sel_retirer', l.some((h) => ['boite', 'ajout'].includes(etatUUID(h.uuid))))
+      + btn('suppr', 'trash-2', 'ihm_perso_suppr', l.some((h) => !h.referencee))
+      + '<button type="button" class="rond" data-lot="vider" aria-label="' + escAttr(t('ihm_perso_sel_vider')) + '">' + icone('x') + '</button>';
   }
+
+  // Dossiers (colonne de gauche). persoForm : champ de nom ouvert, ou null.
+  let persoForm = null; // { id } renommer, { parent } creer
+  const nomDossier = (d) => (d === TOUTES ? t('ihm_dossier_toutes') : d === A_RANGER ? t('ihm_dossier_aranger') : (persoDossiers.find((x) => x.id === d) || {}).nom || '');
+  function renderDossiers() {
+    const hote = q('#persoDossiers');
+    if (persoForm && hote.contains(document.activeElement)) return; // saisie en cours : ne pas l'effacer
+    const courant = persoDossiers.find((d) => d.id === persoVue.dossier);
+    const ligne = (id, ico, sous) => '<button type="button" class="dos' + (sous ? ' sous' : '') + '" data-dos="' + escAttr(id) + '" aria-pressed="' + (!persoVue.recherche && persoVue.dossier === id) + '">'
+      + icone(ico) + '<span class="dos-nom">' + esc(nomDossier(id)) + '</span><span class="dos-nb">' + persoListe.filter((h) => dansDossier(h, id, persoDossiers)).length + '</span></button>';
+    let bas;
+    if (persoForm) {
+      const titre = persoForm.id ? t('ihm_dossier_renommer') : persoForm.parent ? t('ihm_dossier_nouveau_sous_de', { nom: nomDossier(persoForm.parent) }) : t('ihm_dossier_nouveau');
+      bas = '<form class="dos-form"><label>' + esc(titre) + '<input type="text" maxlength="63" value="' + escAttr(persoForm.id ? nomDossier(persoForm.id) : '') + '"></label>'
+        + '<div><button type="submit" class="ok">' + t(persoForm.id ? 'ihm_dossier_ok' : 'ihm_dossier_creer') + '</button><button type="button" data-annuler>' + t('ihm_cancel') + '</button></div></form>';
+    } else {
+      bas = '<button type="button" class="dos neuf" data-neuf="">' + icone('folder-plus') + t('ihm_dossier_nouveau') + '</button>'
+        + (courant && !courant.parent ? '<button type="button" class="dos neuf" data-neuf="' + escAttr(courant.id) + '">' + icone('folder-plus') + t('ihm_dossier_nouveau_sous') + '</button>' : '');
+    }
+    hote.innerHTML = ligne(TOUTES, 'library') + persoDossiers.map((d) => ligne(d.id, 'folder', !!d.parent)).join('') + ligne(A_RANGER, 'inbox')
+      + bas + '<p>' + t('ihm_dossier_note') + '</p>';
+  }
+  function ouvrirForm(f) {
+    persoForm = f; renderDossiers();
+    const inp = q('#persoDossiers input'); if (inp) { inp.focus(); inp.select(); }
+  }
+  const fermerForm = () => { persoForm = null; if (q('#persoDossiers').contains(document.activeElement)) document.activeElement.blur(); };
+  async function validerForm(nom) {
+    const f = persoForm; if (!f) return;
+    msgPerso('');
+    try {
+      if (f.id) await RenommerDossierPerso(f.id, nom);
+      else { const id = await CreerDossierPerso(nom, f.parent); allerDossier(id); }
+    } catch (e) { msgPerso(msgErreur(e)); return; } // le champ reste ouvert, pour corriger
+    fermerForm();
+    await chargerPerso();
+  }
+  function allerDossier(id) {
+    persoVue.dossier = id; persoVue.filtre = 'tout';
+    persoVue.recherche = ''; q('#persoCherche').value = '';
+    persoSel.clear();
+  }
+  // choisirDossier : id du dossier choisi, ou null si annule.
+  const choisirDossier = (ancre) => ouvrirMenu(racine, ancre, {
+    titre: t('ihm_perso_ranger'),
+    items: [...persoDossiers.map((d) => ({ id: d.id, nom: d.nom, icone: 'folder', retrait: !!d.parent })), { id: A_RANGER, nom: t('ihm_dossier_aucun'), icone: 'inbox' }],
+  });
+  async function rangerPerso(hs, ancre) {
+    const id = await choisirDossier(ancre);
+    if (id === null) return;
+    try { await RangerHistoiresPerso(hs.map((h) => h.uuid), id); persoSel.clear(); } catch (e) { msgPerso(msgErreur(e)); return; }
+    await chargerPerso();
+  }
+  async function supprimerDossier(id) {
+    const ok = await confirmer(racine, { titre: t('ihm_dossier_suppr_titre', { nom: nomDossier(id) }), texte: t('ihm_dossier_suppr_texte'), valider: t('ihm_perso_suppr') });
+    if (!ok) return;
+    const parent = (persoDossiers.find((d) => d.id === id) || {}).parent;
+    try { await SupprimerDossierPerso(id); } catch (e) { msgPerso(msgErreur(e)); return; }
+    allerDossier(parent || TOUTES);
+    await chargerPerso();
+  }
+
+  function renderPerso() {
+    const wrap = q('#persoWrap');
+    if (persoVue.dossier !== TOUTES && persoVue.dossier !== A_RANGER && !persoDossiers.some((d) => d.id === persoVue.dossier)) persoVue.dossier = TOUTES;
+    const { visibles, nombres } = selectionner(persoListe, { ...persoVue, dossiers: persoDossiers }, etatUUID);
+    persoVisibles = visibles;
+    const vus = new Set(visibles.map((h) => h.uuid));
+    for (const u of persoSel) if (!vus.has(u)) persoSel.delete(u);
+    const connus = new Set(persoListe.map((h) => h.uuid));
+    for (const u of persoCache.keys()) if (!connus.has(u)) persoCache.delete(u);
+
+    renderDossiers();
+    const courant = persoDossiers.some((d) => d.id === persoVue.dossier);
+    q('#persoTitre').textContent = persoVue.recherche ? t('ihm_perso_resultats') : nomDossier(persoVue.dossier);
+    q('#persoNb').textContent = plur(visibles.length, 'ihm_perso_nb_un', 'ihm_perso_nb_n');
+    q('#persoDosMenu').hidden = !courant || !!persoVue.recherche;
+    q('#persoChercheVide').hidden = !persoVue.recherche;
+    q('#persoTri').value = persoVue.tri;
+    q('#persoVue').querySelectorAll('[data-vue]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.vue === persoVue.mode));
+    q('#persoFiltres').innerHTML = Object.keys(FILTRES).map((f) => '<button type="button" class="puce" data-filtre="' + f + '" aria-pressed="' + (f === persoVue.filtre) + '">'
+      + t('ihm_perso_filtre_' + f) + '<span>' + nombres[f] + '</span></button>').join('');
+    q('#persoFiltres').hidden = !persoListe.length;
+    majImport();
+
+    if (!visibles.length) {
+      wrap.innerHTML = !persoListe.length
+        ? '<button class="dropzone" type="button" data-import' + (persoBusy ? ' disabled' : '') + '><span class="di">＋</span><span>' + t('ihm_perso_import') + '</span><small>' + t('ihm_perso_import_sub') + '</small></button>'
+        : '<div class="empty"><h3>' + t(persoVue.recherche || persoVue.filtre !== 'tout' ? 'ihm_perso_rien' : 'ihm_dossier_vide') + '</h3><p>'
+          + t(persoVue.recherche || persoVue.filtre !== 'tout' ? 'ihm_perso_rien_p' : 'ihm_dossier_vide_p') + '</p></div>';
+    } else if (persoVue.mode === 'liste') {
+      const th = (cle, cls) => '<th scope="col"' + (cls ? ' class="' + cls + '"' : '') + '>' + t(cle) + '</th>';
+      wrap.innerHTML = '<table class="perso-table"><thead><tr><th scope="col"><label class="perso-case"><input type="checkbox" id="persoTout" aria-label="' + escAttr(t('ihm_perso_sel_tout')) + '"></label></th>'
+        + th('ihm_perso_col_titre') + th('ihm_perso_col_duree', 'num') + th('ihm_perso_col_taille', 'num') + th('ihm_perso_col_ajout') + th('ihm_perso_col_boite') + '</tr></thead><tbody></tbody></table>';
+      wrap.querySelector('tbody').replaceChildren(...visibles.map(elementPerso));
+    } else {
+      wrap.innerHTML = '<div class="perso-grille"></div>';
+      wrap.firstElementChild.replaceChildren(...visibles.map(elementPerso));
+    }
+    majSelection();
+  }
+
+  // ---- Commandes de la vue (les elements fixes ne sont branches qu'une fois) ----
+  {
+    const wrap = q('#persoWrap'), champ = q('#persoCherche');
+    const chercher = () => { persoVue.recherche = champ.value.trim(); renderPerso(); };
+    champ.addEventListener('input', chercher);
+    q('#persoChercheVide').addEventListener('click', () => { champ.value = ''; chercher(); champ.focus(); });
+    q('#persoTri').addEventListener('change', (e) => { persoVue.tri = e.target.value; retenir(CLE_TRI, persoVue.tri); renderPerso(); });
+    q('#persoVue').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-vue]'); if (!b || b.dataset.vue === persoVue.mode) return;
+      persoVue.mode = b.dataset.vue; retenir(CLE_VUE, persoVue.mode); renderPerso();
+    });
+    q('#persoFiltres').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-filtre]'); if (!b) return;
+      persoVue.filtre = b.dataset.filtre; renderPerso();
+      q('#persoFiltres [data-filtre="' + persoVue.filtre + '"]').focus();
+    });
+    q('#importBtn').addEventListener('click', () => importerPerso());
+
+    const col = q('#persoDossiers');
+    col.addEventListener('click', (e) => {
+      const neuf = e.target.closest('[data-neuf]'), dos = e.target.closest('[data-dos]');
+      if (neuf) ouvrirForm({ parent: neuf.dataset.neuf });
+      else if (e.target.closest('[data-annuler]')) { fermerForm(); renderDossiers(); }
+      else if (dos) {
+        fermerForm(); msgPerso(''); allerDossier(dos.dataset.dos); renderPerso();
+        const actif = col.querySelector('[aria-pressed="true"]'); if (actif) actif.focus({ preventScroll: true });
+      }
+    });
+    col.addEventListener('submit', (e) => { e.preventDefault(); validerForm(e.target.querySelector('input').value); });
+    col.addEventListener('keydown', (e) => { if (e.key === 'Escape' && persoForm) { e.preventDefault(); fermerForm(); renderDossiers(); } });
+    q('#persoDosMenu').addEventListener('click', async (e) => {
+      const id = persoVue.dossier;
+      const a = await ouvrirMenu(racine, e.currentTarget, { items: [
+        { id: 'renom', nom: t('ihm_dossier_renommer'), icone: 'pencil' },
+        { id: 'suppr', nom: t('ihm_dossier_suppr'), icone: 'trash-2', danger: true }] });
+      if (a === 'renom') ouvrirForm({ id });
+      else if (a === 'suppr') supprimerDossier(id);
+    });
+
+    wrap.addEventListener('click', async (ev) => {
+      if (ev.target.closest('[data-import]')) { importerPerso(); return; }
+      const c = ev.target.closest('[data-uuid]'); if (!c) return;
+      const uuid = c.getAttribute('data-uuid');
+      const h = persoListe.find((x) => x.uuid === uuid); if (!h) return;
+      const coche = ev.target.closest('[data-sel]');
+      if (coche) {
+        // Maj : toute la plage depuis la derniere case touchee.
+        const i = persoVisibles.indexOf(h), j = ev.shiftKey ? persoVisibles.findIndex((x) => x.uuid === dernierCoche) : -1;
+        const plage = j < 0 ? [h] : persoVisibles.slice(Math.min(i, j), Math.max(i, j) + 1);
+        for (const x of plage) { if (coche.checked) persoSel.add(x.uuid); else persoSel.delete(x.uuid); }
+        dernierCoche = uuid;
+        majSelection();
+        return;
+      }
+      const act = ev.target.closest('[data-act]');
+      if (act && act.dataset.act !== 'menu') { ev.stopPropagation(); actionArbrePerso(h, act.dataset.act, act); return; }
+      if (act) {
+        const a = await ouvrirMenu(racine, act, { items: [
+          { id: 'renom', nom: t('ihm_perso_renommer'), icone: 'pencil' },
+          { id: 'illus', nom: t('ihm_perso_illustrer'), icone: 'image' },
+          { id: 'ranger', nom: t('ihm_perso_ranger'), icone: 'folder' },
+          { id: 'suppr', nom: t('ihm_perso_suppr'), icone: 'trash-2', danger: true, inactif: h.referencee, aide: h.referencee ? t('ihm_perso_suppr_ref') : '' }] });
+        if (a === 'renom') renommerPerso(h, cartePersoDe(uuid));
+        else if (a === 'illus') illustrerPerso(h);
+        else if (a === 'ranger') rangerPerso([h], act);
+        else if (a === 'suppr') supprimerPerso([h]);
+        return;
+      }
+      if (ev.target.closest('.ep-play')) { lecteurPerso.basculer(uuid, 'biblioaudio/' + encodeURIComponent(uuid)); return; }
+      const bar = ev.target.closest('.track-bar');
+      if (bar) lecteurPerso.chercher(bar, ev.clientX);
+    });
+    wrap.addEventListener('keydown', (ev) => lecteurPerso.clavier(ev));
+    wrap.addEventListener('change', (ev) => {
+      if (ev.target.id !== 'persoTout') return;
+      for (const h of persoVisibles) { if (ev.target.checked) persoSel.add(h.uuid); else persoSel.delete(h.uuid); }
+      majSelection();
+    });
+    q('#persoSel').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-lot]'); if (!b) return;
+      const l = choisies();
+      if (b.dataset.lot === 'tout') { for (const h of persoVisibles) persoSel.add(h.uuid); majSelection(); }
+      else if (b.dataset.lot === 'vider') { persoSel.clear(); majSelection(); }
+      else if (b.dataset.lot === 'ranger') rangerPerso(l, b);
+      else if (b.dataset.lot === 'ajouter') ajouterPersoArbre(l.filter((h) => etatUUID(h.uuid) === ''), b);
+      else if (b.dataset.lot === 'retirer') retirerPersoArbre(l.map((h) => h.uuid)).then(finLot, (e) => msgPerso(msgErreur(e)));
+      else if (b.dataset.lot === 'suppr') supprimerPerso(l);
+    });
+    // Barre de recherche collante, juste sous la barre du haut (hauteur variable).
+    const haut = app.querySelector('.topbar');
+    new ResizeObserver(() => racine.style.setProperty('--haut', haut.offsetHeight + 'px')).observe(haut);
+    brancherFeedbackDrop(q('.perso-page'));
+  }
+  const finLot = () => { persoSel.clear(); return chargerPerso(); };
   // Renommage inline : le titre devient un champ, valide sur Entree / perte de focus.
   function renommerPerso(h, el) {
     if (!h || !el) return;
     const body = el.querySelector('.ep-txt'); const h3 = body && body.querySelector('b');
     if (!h3 || body.querySelector('.perso-rename')) return;
+    persoCache.delete(h.uuid); // l'element est modifie a la main : ne pas le reprendre
     const inp = document.createElement('input');
     inp.className = 'perso-rename'; inp.type = 'text'; inp.value = h.titre || ''; inp.maxLength = 63;
     h3.replaceWith(inp); inp.focus(); inp.select();
@@ -1684,11 +1927,19 @@ export async function monterIHM(app) {
     // Etat desactive affiche avec la liste deja en main : la relire ici
     // retardait l'ouverture du selecteur.
     msgPerso('');
-    persoBusy = true; renderPerso(persoListe);
+    persoBusy = true; majImport();
+    const dossier = persoVue.dossier;
     let erreur = '';
     try {
       lecteurPerso.arreter(); // un re-import ecrit peut-etre le fichier en cours de lecture
       const r = Array.isArray(chemins) ? await ImporterFichiersDeposes(chemins) : await ImporterHistoirePerso(t('ihm_perso_import_dialogue'));
+      const neuves = (r && r.uuids) || [];
+      if (neuves.length) {
+        // Rangees dans le dossier ouvert ; une histoire deja rangee ne bouge pas.
+        const aRanger = neuves.filter((u) => !(persoListe.find((h) => h.uuid === u) || {}).dossier);
+        if (dossier !== TOUTES && dossier !== A_RANGER && aRanger.length) await RangerHistoiresPerso(aRanger, dossier);
+        allerDossier(dossier); // une recherche ou un filtre cacherait les nouvelles
+      }
       erreur = ((r && r.echecs) || []).map((x) => x.nom + ' : ' + msgErreur(x.erreur)).join('\n');
     } catch (e) {
       erreur = msgErreur(e);
@@ -1697,23 +1948,37 @@ export async function monterIHM(app) {
     await chargerPerso();
     if (erreur) msgPerso(t('ihm_perso_import_err') + '\n' + erreur);
   }
-  // Avancement : sous-titre du bouton d'import, mis a jour en place.
-  function texteImport() { return persoProgres || t(persoBusy ? 'ihm_perso_import_attente' : 'ihm_perso_import_sub'); }
+  // Avancement de l'import : bouton grise et ligne d'etat, mis a jour en place.
+  function majImport() {
+    q('#importBtn').disabled = persoBusy;
+    const p = q('#persoProg'); p.hidden = !persoBusy;
+    p.textContent = persoBusy ? persoProgres || t('ihm_perso_import_attente') : '';
+  }
   EventsOn('perso:progres', (p) => {
     if (!p || !persoBusy) return;
     persoProgres = t('ihm_perso_import_progres', { rang: p.rang, total: p.total, nom: p.nom });
-    const s = q('#importBtn small'); if (s) s.textContent = persoProgres;
+    majImport();
   });
-  async function supprimerPerso(h) {
-    if (!h || h.referencee) return; // bouton grise ; garde-fou cote backend aussi
+  // Une histoire dans l'arbre d'une boite n'est pas supprimable (garde-fou aussi
+  // cote Go) : elle est laissee de cote, et la confirmation le dit.
+  async function supprimerPerso(hs) {
+    const l = hs.filter((h) => !h.referencee);
+    if (!l.length) return;
+    const gardees = hs.length - l.length;
     const ok = await confirmer(racine, {
-      titre: t('ihm_perso_suppr_titre', { nom: h.titre }), texte: t('ihm_perso_suppr_texte'), valider: t('ihm_perso_suppr'),
+      titre: l.length === 1 ? t('ihm_perso_suppr_titre', { nom: l[0].titre }) : t('ihm_perso_suppr_titre_n', { n: l.length }),
+      texte: t(l.length === 1 ? 'ihm_perso_suppr_texte' : 'ihm_perso_suppr_texte_n') + (gardees ? ' ' + plur(gardees, 'ihm_perso_suppr_gardees_un', 'ihm_perso_suppr_gardees_n') : ''),
+      valider: t('ihm_perso_suppr'),
     });
     if (!ok) return;
     msgPerso('');
     lecteurPerso.arreter(); // le fichier lu ne doit pas etre tenu ouvert (Windows)
-    try { await SupprimerHistoirePerso(h.uuid); } catch (e) { msgPerso(msgErreur(e)); }
+    const erreurs = [];
+    for (const h of l) {
+      try { await SupprimerHistoirePerso(h.uuid); persoSel.delete(h.uuid); } catch (e) { erreurs.push(h.titre + ' : ' + msgErreur(e)); }
+    }
     await chargerPerso();
+    if (erreurs.length) msgPerso(erreurs.join('\n'));
   }
   async function illustrerPerso(h) {
     if (!h) return;
@@ -1749,46 +2014,48 @@ export async function monterIHM(app) {
     } catch (_) { /* le picto par defaut est un confort, pas un bloquant */ }
   }
   function actionArbrePerso(h, act, anchorEl) {
-    if (act === 'arbre-add') return ajouterPersoArbre(h, anchorEl);
-    if (act === 'arbre-rem') return retirerPersoArbre(h.uuid).then(chargerPerso);
+    if (act === 'arbre-add') return ajouterPersoArbre([h], anchorEl);
+    if (act === 'arbre-rem') return retirerPersoArbre([h.uuid]).then(chargerPerso);
     if (act === 'arbre-undo') return annulerSuppression(h.uuid).then(chargerPerso, (e) => msgPerso(msgErreur(e)));
   }
-  // Insere l'histoire perso comme feuille audio DIRECTEMENT sous une categorie
+  // Insere des histoires perso comme feuilles audio DIRECTEMENT sous une categorie
   // choisie (comme le catalogue demande sa categorie). Le media est deja en
   // bibliotheque : aucun telechargement.
-  async function ajouterPersoArbre(h, anchorEl) {
-    if (!h) return;
-    const mac = box().mac; if (!mac) return;
+  async function ajouterPersoArbre(hs, anchorEl) {
+    const mac = box().mac; if (!mac || !hs.length) return;
     let cats;
     try { cats = await categoriesBoite(mac); } catch (e) { msgPerso(msgErreur(e)); return; }
     const catUUID = await choisirCategorie(cats, anchorEl);
     if (!catUUID) return; // annule
-    await assurerIllustrationPerso(h);
+    for (const h of hs) await assurerIllustrationPerso(h);
     const fait = await editer(mac, (a) => {
       const cat = a.find((c) => c.uuid === catUUID);
       if (!cat) return false;
       if (!Array.isArray(cat.child)) cat.child = [];
-      if (!cat.child.some((x) => x.uuid === h.uuid)) {
-        cat.child.push({ uuid: h.uuid, title: h.titre, add_time: Math.floor(Date.now() / 1000), _new: true });
+      for (const h of hs) {
+        if (!cat.child.some((x) => x.uuid === h.uuid)) {
+          cat.child.push({ uuid: h.uuid, title: h.titre, add_time: Math.floor(Date.now() / 1000), _new: true });
+        }
       }
     });
     if (!fait) return;
-    await chargerPerso();
+    await finLot();
   }
-  // Retrait d'une feuille perso (1 niveau : directement sous une categorie).
+  // Retrait de feuilles perso (1 niveau : directement sous une categorie).
   // _new -> retrait immediat ; deja sur la boite -> marquee _rem (a supprimer).
-  async function retirerPersoArbre(uuid) {
+  async function retirerPersoArbre(uuids) {
     const mac = box().mac; if (!mac) return false;
     return editer(mac, (a) => {
       let fait = false;
-      for (let ci = 0; ci < a.length && !fait; ci++) {
-        const cat = a[ci];
+      for (const cat of a) {
         if (!Array.isArray(cat.child)) continue;
-        const li = cat.child.findIndex((n) => n.uuid === uuid && !Array.isArray(n.child));
-        if (li < 0) continue;
-        if (cat.child[li]._new || cat._new) cat.child.splice(li, 1);
-        else cat.child[li]._rem = true;
-        fait = true;
+        for (let i = cat.child.length - 1; i >= 0; i--) {
+          const n = cat.child[i];
+          if (n._rem || Array.isArray(n.child) || !uuids.includes(n.uuid)) continue;
+          if (n._new || cat._new) cat.child.splice(i, 1);
+          else n._rem = true;
+          fait = true;
+        }
       }
       return fait;
     });
@@ -1796,11 +2063,10 @@ export async function monterIHM(app) {
   // Fichiers laches sur la zone perso. Sous Windows, seul ce OnFileDrop COTE
   // JAVASCRIPT installe les ecouteurs qui resolvent les chemins (celui du Go
   // n'etait donc jamais appele). Ne se declenche que sur un element marque
-  // --wails-drop-target: drop (.dropzone).
+  // --wails-drop-target: drop (.perso-page, toute la vue).
   OnFileDrop((_x, _y, chemins) => { if (chemins && chemins.length) importerPerso(chemins); }, true);
-  // Retour visuel du survol d'un fichier, limite au bloc d'import (la zone de
-  // depot reelle). Compteur enter/leave pour ignorer le bouillonnement sur les
-  // enfants du bouton. La dropzone etant recreee a chaque rendu, on rebranche.
+  // Retour visuel du survol d'un fichier, sur la zone de depot reelle. Compteur
+  // enter/leave pour ignorer le bouillonnement sur les enfants.
   function brancherFeedbackDrop(zone) {
     let n = 0;
     zone.addEventListener('dragenter', (e) => { e.preventDefault(); n++; zone.classList.add('drop-actif'); });
