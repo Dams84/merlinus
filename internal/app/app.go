@@ -1282,6 +1282,10 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 	progres := func(libelle string, faits int, enCours int64) {
 		fait := min(total, envoye+enCours)
 		// Les fichiers deja recus, verifies en dernier, sont faits depuis le debut.
+		histoires := histoiresAvant[nbEnvois]
+		if faits < premierRecu {
+			histoires -= histoiresAvant[premierRecu] - histoiresAvant[faits]
+		}
 		faits = max(faits, min(faits+nbRecus, nbEnvois-1))
 		eta := int64(-1)
 		if ec := time.Since(debut).Seconds(); ec > 1 && transfere+enCours > 0 && total > fait && libelle != "prog_attente_boite" {
@@ -1290,7 +1294,7 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		a.emitProgresSync(ProgresSync{
 			Libelle: libelle, Pct: float64(fait) / float64(total) * 100, EtaSecondes: eta,
 			Faits: faits, Total: nbEnvois, OctetsFaits: fait, OctetsTotal: total,
-			Histoires: histoiresAvant[faits], HistoiresTotal: histoiresAvant[nbEnvois],
+			Histoires: histoires, HistoiresTotal: histoiresAvant[nbEnvois],
 		})
 	}
 
