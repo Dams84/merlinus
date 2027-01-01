@@ -194,13 +194,12 @@ func fichiersPrevus(p arbrePrepare) []fichierEnvoi {
 		}
 	}
 	for _, u := range p.nouveaux {
-		if couverts[u] {
-			continue
-		}
 		if ext := library.ExtensionAudio(u); ext != "" {
 			ajouter(u+"."+ext, library.CheminAudio(u, ext))
 		}
-		ajouter(u+".jpg", library.CheminIllustration(u))
+		if !couverts[u] { // sinon, image choisie dans l'arbre : deja comptee
+			ajouter(u+".jpg", library.CheminIllustration(u))
+		}
 	}
 	return out
 }

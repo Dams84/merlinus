@@ -60,6 +60,23 @@ func TestResumerSynchro(t *testing.T) {
 
 const uuidNouvelle = "a0000000-0000-4000-8000-0000000000aa"
 
+// Histoire ajoutee dont l'image a ete choisie dans l'arbre : son audio compte
+// quand meme dans la taille a envoyer.
+func TestResumeAjoutAvecImageChoisie(t *testing.T) {
+	mac := boiteVierge(t, "02:00:00:00:5f:07")
+	preparerPublication(t, mac)
+	poserArbreLocal(t, mac)
+	travail := `[{"uuid":"` + pCat + `","title":"Cat","child":[{"uuid":"` + pH1 + `","title":"H1"},{"uuid":"` + pH2 + `","title":"H2"},
+		{"uuid":"` + pH3 + `","title":"H3","_new":true,"_img":"` + dataURL(t, "png", 8, 8) + `"}]}]`
+	if err := store.Save(ficTravail(mac), []byte(travail)); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewApp().ResumerSynchro(mac)
+	if err != nil || r.OctetsEnvoi <= 4000 || len(r.Ajouts) != 1 || r.Illustrations != 0 {
+		t.Errorf("resume = %+v, err %v", r, err)
+	}
+}
+
 // Duree : inconnue sans mesure, deduite du dernier debit ensuite, et sans
 // compter ce qui est deja sur la boite.
 func TestResumeDuree(t *testing.T) {
