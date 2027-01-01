@@ -210,8 +210,8 @@ function shell() {
               <div class="sync-prog-info"><span id="syncProgDetail"></span><span id="syncProgEta"></span></div>
               <button class="opt-btn" id="syncStop" type="button">${t('ihm_sync_arreter')}</button>
             </div>
-            <div class="sync-msg" id="syncMsg" hidden></div>
             <div class="sync-msg" id="syncDeja" role="status" hidden></div>
+            <div class="sync-msg" id="syncMsg" hidden></div>
             <div class="hint"><h4>${t('ihm_boite_hint_titre')}</h4>
               <ol><li>${t('ihm_boite_hint_1')}</li><li>${t('ihm_boite_hint_2')}</li>
                 <li>${t('ihm_boite_hint_3')}</li><li>${t('ihm_boite_hint_4')}</li></ol></div>
