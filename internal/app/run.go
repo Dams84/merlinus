@@ -23,6 +23,7 @@ import (
 //	/boiteimg/<mac>/<uuid> : illustration d'arbre en cache d'affichage
 //	/catimg?u=<url>        : image du catalogue, cache disque (cf. catalogue.go)
 //	/biblioaudio/<uuid>    : audio de la bibliotheque (lecteur de "Mes histoires")
+//	/imagechoisie         : image choisie pour une illustration (cf. choiximage.go)
 //
 // Tout le reste tombe en 404 (l'app est une page unique).
 func handlerAssets() http.Handler {
@@ -30,6 +31,7 @@ func handlerAssets() http.Handler {
 	mux.HandleFunc("/boiteimg/", servirImageBoite)
 	mux.HandleFunc("/catimg", imageCatalogue)
 	mux.HandleFunc("/biblioaudio/", servirAudioBibliotheque)
+	mux.HandleFunc("/imagechoisie", servirImageChoisie)
 	return mux
 }
 
@@ -130,6 +132,7 @@ func Run(assets embed.FS, icone, wailsJSON []byte) error {
 		// fichiers laches sur un element marque `--wails-drop-target: drop`.
 		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true},
 		OnStartup:   a.startup,
+		Logger:      journalWails{},
 		Bind:        []interface{}{a},
 		Windows: &windows.Options{
 			WebviewUserDataPath: profilWebview,

@@ -9,6 +9,7 @@ import { t, plur } from './i18n.js';
 import { genererIllustration, ICONE_DEFAUT, COULEUR_DEFAUT } from './illustration-cat.js';
 import { ouvrirEditeurIllustration } from './editeur-illustration.js';
 import { esc, escAttr, icone, PAL, msgErreur } from './composants.js';
+import { reduireImage } from './reduire-image.js';
 import { fmtOctets } from './format.js';
 import { RadiosDisponibles } from '../wailsjs/go/app/App';
 
@@ -87,18 +88,17 @@ export function creerVueArbre(opts) {
   // son onChange ecraserait le travail avec une copie perimee.
   let gen = 0;
   function etoileFav(u) { return (u && favSet.has(u)) ? '<span class="bt-fav" title="' + escAttr(t('ihm_fav_titre')) + '">♥</span>' : ''; }
-  function appliquerImage(path, fichier) {
-    if (!fichier || !fichier.type || !fichier.type.startsWith('image/')) return;
-    const node = resoudre(path); if (!node) return;
+  async function appliquerImage(path, fichier) {
+    const node = resoudre(path); if (!node || !fichier) return;
     const g = gen;
-    const r = new FileReader();
-    r.onload = () => {
-      if (g !== gen) return; // arbre recharge pendant la lecture
-      node._img = r.result;
-      delete node._gen; // une image importee remplace l'illustration generee
-      if (opts.onChange) opts.onChange(); render();
-    };
-    r.readAsDataURL(fichier);
+    let img;
+    try { img = await reduireImage(fichier); }
+    catch (_) { if (opts.onErreur) opts.onErreur(t('illed_illisible', { nom: fichier.name })); return; }
+    if (g !== gen) return; // arbre recharge pendant la lecture
+    node._img = img;
+    delete node._gen; // une image importee remplace l'illustration generee
+    if (opts.onChange) opts.onChange();
+    render();
   }
 
   // Editeur d'illustration : composant reutilisable (editeur-illustration.js).
@@ -528,7 +528,8 @@ export function creerVueArbre(opts) {
     const ill = e.target.closest('.bt-ill.editable[data-path]');
     if (ill && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
       e.preventDefault();
-      const f = Array.from(e.dataTransfer.files).find((x) => x.type && x.type.startsWith('image/'));
+      const fichiers = Array.from(e.dataTransfer.files);
+      const f = fichiers.find((x) => x.type && x.type.startsWith('image/')) || fichiers[0];
       ill.classList.remove('dropimg');
       if (f) appliquerImage(ill.getAttribute('data-path'), f);
     }

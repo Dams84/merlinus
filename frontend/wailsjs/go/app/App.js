@@ -22,6 +22,10 @@ export function CatalogueInitial(arg1) {
   return window['go']['app']['App']['CatalogueInitial'](arg1);
 }
 
+export function ChoisirImage() {
+  return window['go']['app']['App']['ChoisirImage']();
+}
+
 export function DefinirHoraires(arg1, arg2) {
   return window['go']['app']['App']['DefinirHoraires'](arg1, arg2);
 }
@@ -84,6 +88,10 @@ export function EtatSauvegarde(arg1) {
 
 export function EtatsBoite(arg1) {
   return window['go']['app']['App']['EtatsBoite'](arg1);
+}
+
+export function ImporterFichiersDeposes(arg1) {
+  return window['go']['app']['App']['ImporterFichiersDeposes'](arg1);
 }
 
 export function ImporterHistoirePerso() {

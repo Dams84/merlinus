@@ -373,3 +373,14 @@ func TestEsdsPisteAudioIgnoreLeurre(t *testing.T) {
 		t.Fatalf("ASC = % x, %v ; attendu % x", got, err, config)
 	}
 }
+
+// Table stts annoncant des milliards d'echantillons : refus immediat, au lieu
+// d'une allocation sans borne dans go-mp4.
+func TestRemuxerAACenADTSNombreEchantillonsFaux(t *testing.T) {
+	m4a := m4aMinimal(asc(2, 4, 2), echantillonsTest(), []int{len(echantillonsTest())}, 0)
+	i := bytes.Index(m4a, []byte("stts"))
+	binary.BigEndian.PutUint32(m4a[i+12:], 0x7F000000)
+	if _, err := RemuxerAACenADTS(m4a); err == nil || !strings.Contains(err.Error(), "echantillons annonces") {
+		t.Fatalf("erreur = %v", err)
+	}
+}

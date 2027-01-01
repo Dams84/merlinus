@@ -230,7 +230,7 @@
   "illed_couleur_perso": "Couleur personnalisée",
   "illed_search_ph": "Rechercher une icône (ex. star, chat, fusée)...",
   "illed_choisir": "Choisir une image...",
-  "illed_hint": "JPEG ou PNG. Elle remplace l'illustration générée.",
+  "illed_hint": "Tu peux aussi glisser une image ici ou la coller avec Ctrl+V. Elle remplace l'illustration générée.",
   "illed_res_un": "{nb} résultat",
   "illed_res_n": "{nb} résultats",
   "illed_aucune": "Aucune icône",
@@ -306,5 +306,12 @@
   "err_resto_archivage": "Restauration faite, mais l'archivage de la sauvegarde a échoué : {detail}. Relance la restauration pour terminer.",
   "ihm_maj_texte": "Merlinus {derniere} est disponible. Tu utilises la version {courante}.",
   "ihm_maj_voir": "Télécharger",
-  "ihm_maj_masquer": "Masquer jusqu'à la prochaine version"
+  "ihm_maj_masquer": "Masquer jusqu'à la prochaine version",
+  "illed_illisible": "Impossible de lire l'image {nom}. Choisis un fichier JPEG, PNG ou WebP.",
+  "ihm_perso_import_attente": "Choisis les fichiers dans la fenêtre...",
+  "ihm_perso_import_progres": "Fichier {rang} sur {total} : {nom}",
+  "err_perso_illisible": "La liste de tes histoires est illisible ({detail}). Rien n'a été modifié ni effacé. Le fichier concerné est perso.json, dans le dossier de données de Merlinus.",
+  "err_perso_fichier": "Fichier illisible ou abîmé : {detail}",
+  "err_perso_format": "Format non pris en charge (MP3, M4A, AAC ou MP4 seulement).",
+  "err_perso_trop_gros": "Fichier trop gros ({tailleOctets}, maximum {maxOctets})."
 }

@@ -21,7 +21,9 @@ import './editeur-illustration.css';
 import { genererIllustration, COULEURS, COULEUR_DEFAUT, ICONE_DEFAUT } from './illustration-cat.js';
 import { ICONES, ICONE_LABELS, ICONE_GROUPES } from './icones.js';
 import { t, plur } from './i18n.js';
-import { esc, escAttr } from './composants.js';
+import { esc, escAttr, msgErreur } from './composants.js';
+import { reduireImage } from './reduire-image.js';
+import { ChoisirImage } from '../wailsjs/go/app/App';
 
 export function ouvrirEditeurIllustration(opts = {}) {
   const nom = opts.nom || '';
@@ -33,9 +35,6 @@ export function ouvrirEditeurIllustration(opts = {}) {
 
   return new Promise((resolve) => {
     let clos = false;
-
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file'; fileInput.accept = 'image/*'; fileInput.style.display = 'none';
 
     const ov = document.createElement('div');
     ov.className = 'illed-overlay';
@@ -57,6 +56,7 @@ export function ouvrirEditeurIllustration(opts = {}) {
         + '<div data-pane="imp" class="illed-pane" hidden>'
           + '<button class="illed-import" data-illed-import>' + t('illed_choisir') + '</button>'
           + '<p class="illed-hint">' + esc(t('illed_hint')) + '</p>'
+          + '<p class="illed-hint illed-err" role="alert" hidden></p>'
         + '</div>'
       + '</div>'
       + '<div class="illed-foot">'
@@ -65,10 +65,10 @@ export function ouvrirEditeurIllustration(opts = {}) {
       + '</div></div>';
 
     hote.appendChild(ov);
-    hote.appendChild(fileInput);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('paste', onColler);
 
-    function nettoyer() { document.removeEventListener('keydown', onKey); ov.remove(); fileInput.remove(); }
+    function nettoyer() { document.removeEventListener('keydown', onKey); document.removeEventListener('paste', onColler); ov.remove(); }
     function finir(res) { if (clos) return; clos = true; nettoyer(); resolve(res); }
     function onKey(e) { if (e.key === 'Escape') finir(null); }
 
@@ -129,15 +129,35 @@ export function ouvrirEditeurIllustration(opts = {}) {
       icone = b.getAttribute('data-icone'); majSelection(); rafraichirApercu();
     });
     ov.querySelector('#illedSearch').addEventListener('input', (e) => rendreIcones(e.target.value));
-    // Import d'image : ouvre le selecteur ; le choix applique et resout immediatement
-    ov.querySelector('[data-illed-import]').addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
-    fileInput.addEventListener('change', () => {
-      const f = fileInput.files && fileInput.files[0];
-      if (!f || !f.type || !f.type.startsWith('image/')) return;
-      const r = new FileReader();
-      r.onload = () => finir({ gen: null, image: r.result });
-      r.readAsDataURL(f);
+    // Import d'image : bouton (selecteur ouvert par le Go), depot sur la fenetre ou
+    // Ctrl+V. Les deux derniers evitent l'Explorateur. Le choix resout aussitot.
+    const btnImport = ov.querySelector('[data-illed-import]');
+    const err = ov.querySelector('.illed-err');
+    function afficherErreur(texte) { ov.querySelector('[data-tab="imp"]').click(); err.textContent = texte; err.hidden = false; }
+    async function prendre(source, nomFichier) {
+      err.hidden = true;
+      try { finir({ gen: null, image: await reduireImage(source) }); }
+      catch (_) { afficherErreur(t('illed_illisible', { nom: nomFichier })); }
+    }
+    btnImport.addEventListener('click', async () => {
+      if (btnImport.disabled) return;
+      btnImport.disabled = true; err.hidden = true;
+      try {
+        const nomFichier = await ChoisirImage();
+        if (!nomFichier || clos) return;
+        const r = await fetch('/imagechoisie?n=' + Date.now());
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        await prendre(await r.blob(), nomFichier);
+      } catch (e) { afficherErreur(msgErreur(e)); }
+      finally { btnImport.disabled = false; }
     });
+    // stopPropagation : sinon Wails traiterait aussi le depot (import d'audio).
+    ['dragenter', 'dragover', 'drop'].forEach((ev) => ov.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); }));
+    ov.addEventListener('drop', (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) prendre(f, f.name); });
+    function onColler(e) {
+      const f = e.clipboardData && e.clipboardData.files[0];
+      if (f) { e.preventDefault(); prendre(f, f.name); }
+    }
     // Valider (onglet Generer) : compose et resout
     ov.querySelector('[data-illed-ok]').addEventListener('click', async () => {
       const image = await genererIllustration({ nom, icone, couleur });

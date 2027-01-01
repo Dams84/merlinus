@@ -218,12 +218,20 @@ func ImageJPEG128(url string) ([]byte, error) {
 	return JPEG128FromBytes(data)
 }
 
+// pixelsMaxImage : au-dela, l'image est refusee (100 Mpx = 400 Mo decodee).
+const pixelsMaxImage = 100_000_000
+
 // JPEG128FromBytes redimensionne une image deja en memoire (ex. cover extraite
 // d'un mp3/m4a) en JPEG baseline 4:4:4 128x128, taille imposee par le firmware.
 // Une image non carree (ex. vignettes d'episodes Radio France en 16:9) n'est
 // ni rognee ni deformee : elle est posee ENTIERE au centre, sur un fond fait
 // d'elle-meme agrandie et floutee (meme rendu que les cartes du catalogue).
 func JPEG128FromBytes(data []byte) ([]byte, error) {
+	// Dimensions lues avant le decodage : une petite image compressee peut en
+	// annoncer d'enormes, et un manque de memoire ne se rattrape pas en Go.
+	if c, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && int64(c.Width)*int64(c.Height) > pixelsMaxImage {
+		return nil, fmt.Errorf("image trop grande (%d x %d pixels)", c.Width, c.Height)
+	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("decodage image : %w", err)
