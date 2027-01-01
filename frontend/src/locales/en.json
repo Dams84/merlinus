@@ -388,6 +388,7 @@
   "prog_envoi_images": "Sending pictures",
   "prog_envoi_histoires": "Sending stories",
   "prog_deja_sur_boite": "Already on the box (resuming)",
+  "prog_attente_boite": "Connection lost. Restart transfer on the box (long press) and reconnect to its Wi-Fi: sending will resume by itself",
   "prog_finalisation": "Finishing",
   "prog_liberation": "Freeing space",
   "prog_wifi_envoi": "Sending the Wi-Fi settings",
