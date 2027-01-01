@@ -22,6 +22,7 @@ import { genererIllustration, COULEURS, COULEUR_DEFAUT, ICONE_DEFAUT } from './i
 import { ICONES, ICONE_LABELS, ICONE_GROUPES } from './icones.js';
 import { t, plur } from './i18n.js';
 import { esc, escAttr } from './composants.js';
+import { reduireImage } from './reduire-image.js';
 
 export function ouvrirEditeurIllustration(opts = {}) {
   const nom = opts.nom || '';
@@ -57,6 +58,7 @@ export function ouvrirEditeurIllustration(opts = {}) {
         + '<div data-pane="imp" class="illed-pane" hidden>'
           + '<button class="illed-import" data-illed-import>' + t('illed_choisir') + '</button>'
           + '<p class="illed-hint">' + esc(t('illed_hint')) + '</p>'
+          + '<p class="illed-hint illed-err" role="alert" hidden></p>'
         + '</div>'
       + '</div>'
       + '<div class="illed-foot">'
@@ -133,10 +135,12 @@ export function ouvrirEditeurIllustration(opts = {}) {
     ov.querySelector('[data-illed-import]').addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
     fileInput.addEventListener('change', () => {
       const f = fileInput.files && fileInput.files[0];
-      if (!f || !f.type || !f.type.startsWith('image/')) return;
-      const r = new FileReader();
-      r.onload = () => finir({ gen: null, image: r.result });
-      r.readAsDataURL(f);
+      if (!f) return;
+      const err = ov.querySelector('.illed-err');
+      err.hidden = true;
+      reduireImage(f).then((image) => finir({ gen: null, image })).catch(() => {
+        err.textContent = t('illed_illisible', { nom: f.name }); err.hidden = false;
+      });
     });
     // Valider (onglet Generer) : compose et resout
     ov.querySelector('[data-illed-ok]').addEventListener('click', async () => {

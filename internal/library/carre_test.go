@@ -3,10 +3,13 @@ package library
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +78,20 @@ func TestJPEG128DepuisDataURLTransparence(t *testing.T) {
 	}
 	if _, err := JPEG128DepuisDataURL("pas une data url"); err == nil {
 		t.Error("data URL invalide acceptee")
+	}
+}
+
+// PNG minuscule annoncant 60000x60000 : refuse avant decodage.
+func TestJPEG128FromBytesTropGrande(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	d := b.Bytes()
+	binary.BigEndian.PutUint32(d[16:], 60000)
+	binary.BigEndian.PutUint32(d[20:], 60000)
+	binary.BigEndian.PutUint32(d[29:], crc32.ChecksumIEEE(d[12:29]))
+	if _, err := JPEG128FromBytes(d); err == nil || !strings.Contains(err.Error(), "trop grande") {
+		t.Fatalf("erreur = %v", err)
 	}
 }
