@@ -1201,7 +1201,7 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 	progres := func(libelle string, faits int, enCours int64) {
 		fait := envoye + enCours
 		eta := int64(-1)
-		if ec := time.Since(debut).Seconds(); ec > 1 && transfere+enCours > 0 {
+		if ec := time.Since(debut).Seconds(); ec > 1 && transfere+enCours > 0 && libelle != "prog_attente_boite" {
 			eta = int64(float64(total-fait) / (float64(transfere+enCours) / ec))
 		}
 		a.emitProgresSync(ProgresSync{
@@ -1240,7 +1240,22 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		debit := float64(transfere) / time.Since(debut).Seconds() / 1024
 		log.Printf("publication %s : %d %%, %d/%d fichier(s), %s envoyes, %d deja sur la boite, %.0f Ko/s", mac, p*10, faits, nbEnvois, moLisible(envoye), dejaPresents, debit)
 	}
-	for i, e := range envois {
+	// Coupure de la liaison : attend la boite, puis le meme fichier est repris.
+	coupures := 0
+	reprendre := func(i int, e envoi, cause error) error {
+		if coupures++; coupures > maxCoupures {
+			return errIHM("err_envoi_echoue")
+		}
+		log.Printf("publication %s : liaison coupee a %d/%d, sur %s (%v), attente de la boite", mac, i, nbEnvois, e.nom, cause)
+		coupure := time.Now()
+		progres("prog_attente_boite", i, 0)
+		err := a.attendreRetour(c, mac, e.nom != nomPlaylist, bin, clairPl)
+		c.SetTimeout(60 * time.Second)
+		debut = debut.Add(time.Since(coupure)) // l'attente ne compte pas dans le debit
+		return err
+	}
+	for i := 0; i < nbEnvois; i++ {
+		e := envois[i]
 		// Dernier arret possible avant pl_enc.bin : une fois ce fichier pose, la
 		// boite pourrait le charger d'elle-meme, autant aller au bout.
 		if err := a.siArret(mac); err != nil {
@@ -1263,10 +1278,18 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 		if e.nom != nomPlaylist && verifReprise {
 			sum := sha256.Sum256(data)
 			present, identique, err := c.IsFileExist(e.nom, sum[:])
+			if err != nil && c.Rompue() {
+				if err := reprendre(i, e, err); err != nil {
+					return err
+				}
+				i-- // meme fichier
+				continue
+			}
 			if err != nil {
 				verifReprise = false
 				log.Printf("reprise : IsFileExist indisponible (%v), envoi integral", err)
 			} else if present && identique {
+				coupures = 0
 				envoye += int64(len(data))
 				noterSurBoite(e.nom, len(data))
 				progres("prog_deja_sur_boite", i+1, 0)
@@ -1286,8 +1309,16 @@ func (a *App) publierArbre(c *device.Client, mac string, retablir bool) error {
 			progres(libelle, i, envoyeFichier)
 		}); err != nil {
 			log.Printf("publication %s : envoi de %s (%s) echoue : %v", mac, e.nom, moLisible(int64(len(data))), err)
-			return errIHM("err_envoi_echoue")
+			if !c.Rompue() {
+				return errIHM("err_envoi_echoue") // refus de la boite
+			}
+			if err := reprendre(i, e, err); err != nil {
+				return err
+			}
+			i-- // meme fichier
+			continue
 		}
+		coupures = 0
 		envoye += int64(len(data))
 		transfere += int64(len(data))
 		dureeEnvoi += time.Since(debutFichier)

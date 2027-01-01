@@ -34,18 +34,21 @@ type fausseBoite struct {
 	journal  []string // operations recues, dans l'ordre ("upload x", "get x", "suppr x")
 
 	// Pannes injectees.
-	coupeApres   string           // la connexion est coupee apres avoir repondu au GetFile de ce nom
-	refusUpload  map[string]bool  // acquittement d'upload en echec (statut FAIL_WRITE)
-	coupeGet     map[string]bool  // la connexion est coupee au GetFile de ce nom
-	tailleFausse map[string]int   // l'inventaire (op12) annonce cette taille
-	statutAdopte byte             // reponse de check_playlist.cmd (0 = adoptee)
-	surGet       func(nom string) // appele a chaque GetFile (effets de bord pendant la sequence)
-	surUpload    func(nom string) // appele a chaque fichier recu
-	ecoutes      []byte           // historique (get_listening.cmd) ; nil = vide (reponse "02")
-	sansMAC      bool             // op30 repond trop court
-	firmware     []byte           // reponse de op5 (defaut : 2.1.23)
-	heure        int64            // horloge (op27 / set_time.cmd), heure murale
-	heureFigee   bool             // set_time.cmd acquitte mais sans effet
+	coupeApres   string                // la connexion est coupee apres avoir repondu au GetFile de ce nom
+	refusUpload  map[string]bool       // acquittement d'upload en echec (statut FAIL_WRITE)
+	coupeGet     map[string]bool       // la connexion est coupee au GetFile de ce nom
+	coupePendant func(nom string) bool // vrai : la connexion est coupee au milieu de l'envoi de ce fichier
+	coupeSha     func(nom string) bool // vrai : la connexion est coupee a la verification (op31) de ce fichier
+	absente      bool                  // la boite ferme toute nouvelle connexion (point d'acces perdu)
+	tailleFausse map[string]int        // l'inventaire (op12) annonce cette taille
+	statutAdopte byte                  // reponse de check_playlist.cmd (0 = adoptee)
+	surGet       func(nom string)      // appele a chaque GetFile (effets de bord pendant la sequence)
+	surUpload    func(nom string)      // appele a chaque fichier recu
+	ecoutes      []byte                // historique (get_listening.cmd) ; nil = vide (reponse "02")
+	sansMAC      bool                  // op30 repond trop court
+	firmware     []byte                // reponse de op5 (defaut : 2.1.23)
+	heure        int64                 // horloge (op27 / set_time.cmd), heure murale
+	heureFigee   bool                  // set_time.cmd acquitte mais sans effet
 }
 
 var macTest = []byte{0x02, 0x11, 0x22, 0x33, 0x44, 0x55}
@@ -94,6 +97,40 @@ func (b *fausseBoite) connecter() *device.Client {
 		}
 	})
 	return c
+}
+
+// connecterDurable : comme connecter, mais la boite accepte d'autres connexions
+// apres une coupure, l'une apres l'autre.
+func (b *fausseBoite) connecterDurable() *device.Client {
+	b.t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			for !b.estAbsente() && b.servir(conn) {
+			}
+			conn.Close()
+		}
+	}()
+	c, err := device.Dial(ln.Addr().String(), time.Second)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	c.SetTimeout(2 * time.Second)
+	b.t.Cleanup(func() { ln.Close(); c.Close() })
+	return c
+}
+
+func (b *fausseBoite) estAbsente() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.absente
 }
 
 // operations renvoie le journal filtre par prefixe ("" = tout).
@@ -175,6 +212,9 @@ func (b *fausseBoite) servir(conn net.Conn) bool {
 		return b.repondre(conn, op, r)
 	case protocol.OpIsFileExist:
 		nom := string(p[1:])
+		if b.coupeSha != nil && b.coupeSha(nom) {
+			return false
+		}
 		d, ok := b.fichiers[nom]
 		if !ok {
 			return b.repondre(conn, op, []byte{1})
@@ -247,6 +287,10 @@ func (b *fausseBoite) recevoirFichier(conn net.Conn, p []byte) bool {
 		return false
 	}
 	d := make([]byte, taille)
+	if b.coupePendant != nil && b.coupePendant(nom) {
+		_, _ = io.ReadFull(conn, d[:taille/2])
+		return false
+	}
 	if _, err := io.ReadFull(conn, d); err != nil {
 		return false
 	}
