@@ -42,7 +42,8 @@ func (a *App) menageDemarrage() {
 	migrerArbres()
 	a.assurerSecoursPerso()
 	a.assurerSecoursRegistre()
-	a.muImport.Lock() // un import copie l'audio avant de l'inscrire au registre
+	a.muImport.Lock()                                             // un import copie l'audio avant de l'inscrire au registre
+	store.NettoyerTemporaires(library.DirBibliotheque, time.Hour) // conversion coupee par la fermeture
 	n, o, err := purgerBibliotheque()
 	a.muImport.Unlock()
 	if err != nil {

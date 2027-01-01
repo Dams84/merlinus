@@ -339,6 +339,7 @@ export namespace app {
 	    importes: number;
 	    uuids: string[];
 	    echecs: EchecImport[];
+	    arrete: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ResultatImport(source);
@@ -349,6 +350,7 @@ export namespace app {
 	        this.importes = source["importes"];
 	        this.uuids = source["uuids"];
 	        this.echecs = this.convertValues(source["echecs"], EchecImport);
+	        this.arrete = source["arrete"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
