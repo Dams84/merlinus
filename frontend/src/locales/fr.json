@@ -99,7 +99,7 @@
   "ihm_perso_sel_nb_un": "{n} sélectionnée",
   "ihm_perso_sel_nb_n": "{n} sélectionnées",
   "ihm_perso_sel_ajouter": "Ajouter à la boîte",
-  "ihm_perso_sel_retirer": "Retirer de la boîte",
+  "ihm_perso_sel_retirer": "Retirer",
   "ihm_perso_suppr_titre_n": "Supprimer {n} histoires ?",
   "ihm_perso_suppr_texte_n": "Les audios et les images seront effacés de cet ordinateur. Cette action est définitive.",
   "ihm_perso_suppr_gardees_un": "{n} histoire sélectionnée est dans l'arbre d'une boîte et sera gardée.",

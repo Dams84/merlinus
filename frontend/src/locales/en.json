@@ -99,7 +99,7 @@
   "ihm_perso_sel_nb_un": "{n} selected",
   "ihm_perso_sel_nb_n": "{n} selected",
   "ihm_perso_sel_ajouter": "Add to the box",
-  "ihm_perso_sel_retirer": "Remove from the box",
+  "ihm_perso_sel_retirer": "Remove",
   "ihm_perso_suppr_titre_n": "Delete {n} stories?",
   "ihm_perso_suppr_texte_n": "The audio and images will be erased from this computer. This cannot be undone.",
   "ihm_perso_suppr_gardees_un": "{n} selected story is in a box's tree and will be kept.",
