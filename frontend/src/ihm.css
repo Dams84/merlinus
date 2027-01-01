@@ -484,6 +484,37 @@
 .sauv-suite{margin-bottom:16px;font-weight:700;color:var(--text)}
 .sauv-attente{margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--card);font-size:13.5px;line-height:1.45;color:var(--text)}
 .sauv-attente[hidden]{display:none} .sauv-attente .opt-btn{margin-top:8px}
+.lib-ouvrir{display:flex;align-items:center;gap:9px;margin-top:14px} .lib-ouvrir .ic{width:17px;height:17px;flex:none}
+/* Fenetre "Liberer de l'espace" */
+.liberer .onb{width:min(760px,100%)}
+.liberer .inner{display:flex;flex-direction:column;max-height:calc(100vh - 64px);box-sizing:border-box}
+.liberer [hidden]{display:none!important}
+.lib-outils{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px} .lib-outils .search{flex:1 1 220px}
+.lib-outils .seg button{display:inline-flex;align-items:center;gap:7px;padding:7px 13px} .lib-outils .seg .ic{width:16px;height:16px}
+.lib-tete{display:flex;flex-wrap:wrap;gap:6px 22px;padding:12px 13px 8px;font-size:13.5px;color:var(--muted)}
+.lib-tete label{display:inline-flex;align-items:center;gap:10px;cursor:pointer}
+.liberer input[type="checkbox"]{width:18px;height:18px;margin:0;flex:none;accent-color:var(--accent);cursor:pointer}
+.lib-liste{flex:1 1 auto;min-height:120px;overflow-y:auto;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+.lib-liste > p,.lib-liste > .sync-msg{margin:14px}
+.lib-ligne{display:flex;align-items:center;gap:12px;min-height:48px;padding:5px 12px;box-sizing:border-box;color:var(--text);cursor:pointer;user-select:none}
+.lib-ligne + .lib-ligne{border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent)}
+.lib-ligne:hover,.lib-ligne:has(input:checked){background:var(--accent-soft)}
+.lib-ligne.sous{padding-left:42px}
+.lib-groupe{cursor:default}
+.lib-nom{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;text-align:left;font-size:14px}
+.lib-nom b,.lib-nom small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-nom small{font-size:12.5px;color:var(--muted)}
+button.lib-nom{align-self:stretch;justify-content:center;position:relative;padding:0 0 0 20px;border:0;background:none;color:inherit;font:inherit;font-size:14px;cursor:pointer}
+button.lib-nom::before{content:"▸";position:absolute;left:2px;top:50%;transform:translateY(-50%);color:var(--muted)}
+button.lib-nom[aria-expanded="true"]::before{content:"▾"}
+.lib-fav{flex:none;color:var(--danger)}
+.lib-seule{flex:none;font-size:12px;font-weight:700;color:var(--attente)}
+.lib-jauge{flex:none;width:90px;height:6px;border-radius:3px;background:var(--border);overflow:hidden} .lib-jauge i{display:block;height:100%;background:var(--accent)}
+.lib-taille{flex:none;width:76px;text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.lib-bilan{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin:12px 2px 0;font-size:14px;color:var(--text)}
+.lib-bilan span{color:var(--ok);font-weight:700} .lib-bilan small{flex:1 0 100%;font-size:13px;color:var(--danger)}
+.liberer .wifi-actions{margin-top:14px}
+@media (max-width:640px){.lib-jauge{display:none}}
 .resume-envoi{display:flex;gap:10px;margin:0 0 16px}
 .resume-envoi div{flex:1;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
 .resume-envoi dt{font-size:12.5px;color:var(--muted)} .resume-envoi dd{margin:2px 0 0;font-weight:700;font-size:14.5px;color:var(--text)}
@@ -676,7 +707,7 @@
 .perso-corps{flex:1;min-width:0}
 .perso-barre{position:sticky;top:var(--haut,76px);z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:-16px -6px 0;padding:16px 6px 12px;background:var(--bg)}
 .perso-barre .search{min-width:190px}
-.perso-barre .search .mag{width:17px;height:17px}
+:is(.perso-barre,.lib-outils) .search .mag{width:17px;height:17px}
 .perso-barre .seg button{padding:8px 14px;gap:7px}
 .perso-barre .seg .ic,.perso-tri .ic{width:16px;height:16px}
 .perso-tri{display:inline-flex;align-items:center;gap:6px;padding-left:14px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--muted);box-shadow:var(--shadow)}

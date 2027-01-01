@@ -17,10 +17,12 @@ import { creerDecouverte } from './decouverte.js';
 import { gererFenetre, confirmer, annoncer } from './fenetre.js';
 import { ouvrirResume } from './resume-sync.js';
 import { ouvrirSauvegardes } from './sauvegardes.js';
+import { ouvrirLiberation } from './liberer-espace.js';
+import { histoiresPresentes, marquerRetraits } from './retraits.js';
 import { ouvrirMenu } from './menu.js';
 import { TOUTES, A_RANGER, FILTRES, TRIS, ordonner, dansDossier, selectionner } from './bibliotheque.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ListerSauvegardes, ApercevoirRetour, RevenirSauvegarde, AnnulerRetour, RetourEnAttente, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, HistoiresSurBoite, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ListerSauvegardes, ApercevoirRetour, RevenirSauvegarde, AnnulerRetour, RetourEnAttente, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
@@ -201,6 +203,7 @@ function shell() {
               <div id="gBar"></div>
               <div class="gauge-cap" id="gCap"></div>
             </div>
+            <button class="opt-btn lib-ouvrir" id="libererBtn" type="button">${icone('hard-drive')}${t('ihm_liberer_bouton')}</button>
             <div class="counters">
               <div class="counter"><div class="v" id="cOn">0</div><div class="k">${t('ihm_boite_c_on')}</div></div>
               <div class="counter add"><div class="v" id="cAdd">0</div><div class="k">${t('ihm_boite_c_add')}</div></div>
@@ -676,7 +679,7 @@ export async function monterIHM(app) {
     if (sb) { sb.disabled = syncEnCours || !c || trop || rien; sb.title = rien && c ? t('ihm_sync_rien') : ''; }
     // Utile meme sans edition en attente : c'est la boite qui a change.
     const ra = q('#retablirBtn'); if (ra) ra.disabled = syncEnCours || !c || trop;
-    for (const s of ['#sauvBtn', '#sauvAnnuler']) { const e = q(s); if (e) e.disabled = syncEnCours || !(b && b.mac); } // local : boite inutile
+    for (const s of ['#sauvBtn', '#sauvAnnuler', '#libererBtn']) { const e = q(s); if (e) e.disabled = syncEnCours || !(b && b.mac); } // local : boite inutile
     const ow = q('#optWifi'); if (ow) ow.disabled = syncEnCours || !c; // Wi-Fi : boite en AP requise
     const oh = q('#optHoraires'); if (oh) oh.disabled = syncEnCours || !c; // Horaires : boite en AP requise
     // Restauration : boite en AP requise ; simple suppression : toujours possible.
@@ -2317,6 +2320,20 @@ export async function monterIHM(app) {
     lancerSync(false);
   });
   q('#retablirBtn').addEventListener('click', () => lancerSync(true));
+  // Liberer de l'espace : marque des histoires a retirer, ne synchronise pas.
+  q('#libererBtn').addEventListener('click', async () => {
+    const b = box();
+    if (syncEnCours || !b || !b.mac) return;
+    const choix = await ouvrirLiberation(racine, {
+      nom: b.name, libre: Math.max(0, b.totalMo - b.usedMo) * 1048576, estFavori,
+      charger: async () => {
+        const infos = await HistoiresSurBoite(b.mac);
+        return histoiresPresentes(await chargerTravailBoite(b.mac), infos || []);
+      },
+    });
+    if (!choix) return;
+    if (await editer(b.mac, (a) => marquerRetraits(a, choix))) annonce(t('ihm_liberer_fait'), 'ok');
+  });
   // Revenir a une sauvegarde : prepare les modifications, ne synchronise pas.
   q('#sauvBtn').addEventListener('click', async () => {
     const b = box();

@@ -118,6 +118,10 @@ export function EtatsBoite(arg1) {
   return window['go']['app']['App']['EtatsBoite'](arg1);
 }
 
+export function HistoiresSurBoite(arg1) {
+  return window['go']['app']['App']['HistoiresSurBoite'](arg1);
+}
+
 export function ImporterFichiersDeposes(arg1, arg2) {
   return window['go']['app']['App']['ImporterFichiersDeposes'](arg1, arg2);
 }

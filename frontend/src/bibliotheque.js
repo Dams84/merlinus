@@ -7,6 +7,13 @@ export const A_RANGER = ''; // histoires sans dossier
 
 const normaliser = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
+// contientMots : tous les mots de la recherche sont dans le texte, accents et
+// casse ignores. Une recherche vide accepte tout.
+export function contientMots(texte, recherche) {
+  const s = normaliser(texte);
+  return normaliser(recherche).split(/\s+/).every((m) => s.includes(m));
+}
+
 // "a synchroniser" regroupe les changements en attente (ajout, retrait,
 // image ou titre modifie).
 export const FILTRES = {
@@ -42,11 +49,9 @@ export function dansDossier(h, dossier, dossiers) {
 // selectionner : histoires a afficher, et nombre par filtre. Une recherche porte
 // sur tous les dossiers.
 export function selectionner(liste, { recherche, dossier, dossiers, filtre, tri }, etatDe) {
-  const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
+  const cherche = normaliser(recherche) !== '';
   const portee = liste.filter((h) => {
-    if (!mots.length) return dansDossier(h, dossier, dossiers);
-    const titre = normaliser(h.titre);
-    return mots.every((m) => titre.includes(m));
+    return cherche ? contientMots(h.titre, recherche) : dansDossier(h, dossier, dossiers);
   });
   const nombres = {};
   for (const f of Object.keys(FILTRES)) nombres[f] = portee.filter((h) => FILTRES[f](etatDe(h.uuid))).length;
