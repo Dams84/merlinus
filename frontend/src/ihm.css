@@ -778,3 +778,7 @@
   .tabs{gap:2px}
   .ctl-c .txt{width:128px}
 }
+/* Histoire qui vient d'etre importee. */
+.neuve{animation:neuve 2.4s ease-out}
+@media (prefers-reduced-motion:reduce){.neuve{animation-timing-function:step-end}}
+@keyframes neuve{0%,50%{outline:3px solid var(--accent);outline-offset:2px}100%{outline:3px solid transparent;outline-offset:2px}}

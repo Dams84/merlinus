@@ -1588,6 +1588,8 @@ export async function monterIHM(app) {
   // ---- Mes histoires (bibliotheque perso) ----
   let persoBusy = false;
   let persoProgres = ''; // avancement de l'import en cours
+  let persoBilan = ''; // resultat du dernier import, efface au changement de dossier
+  let persoRelecture = false; // liste en cours de relecture pendant un import
   let persoDossiers = [];
   // Vue courante ; l'affichage et le tri sont retenus d'un lancement a l'autre.
   const memoire = (cle, permis, defaut) => { try { const v = localStorage.getItem(cle); return permis.includes(v) ? v : defaut; } catch (_) { return defaut; } };
@@ -1597,12 +1599,15 @@ export async function monterIHM(app) {
     recherche: '', dossier: TOUTES, filtre: 'tout',
     tri: memoire(CLE_TRI, Object.keys(TRIS), 'recent'), mode: memoire(CLE_VUE, ['cartes', 'liste'], 'cartes'),
   };
+  let persoTour = 0; // deux lectures peuvent se croiser : seule la derniere demandee s'affiche
   async function chargerPerso() {
+    const tour = ++persoTour;
     let liste = [], dossiers = [];
     const erreurs = [];
     try { liste = (await ListerHistoiresPerso()) || []; } catch (e) { erreurs.push(msgErreur(e)); }
     try { dossiers = (await ListerDossiersPerso()) || []; } catch (e) { erreurs.push(msgErreur(e)); }
     try { await chargerEtats(); } catch (_) { /* etats de la boite active, best-effort */ }
+    if (tour !== persoTour) return;
     persoListe = liste;
     persoDossiers = ordonner(dossiers);
     renderPerso();
@@ -1710,12 +1715,16 @@ export async function monterIHM(app) {
   // Dossiers (colonne de gauche). persoForm : champ de nom ouvert, ou null.
   let persoForm = null; // { id } renommer, { parent } creer
   const nomDossier = (d) => (d === TOUTES ? t('ihm_dossier_toutes') : d === A_RANGER ? t('ihm_dossier_aranger') : (persoDossiers.find((x) => x.id === d) || {}).nom || '');
+  const nbDossier = (id) => persoListe.filter((h) => dansDossier(h, id, persoDossiers)).length;
   function renderDossiers() {
     const hote = q('#persoDossiers');
-    if (persoForm && document.activeElement && document.activeElement.matches('.dos-form input')) return; // saisie en cours : ne pas l'effacer
+    if (persoForm && document.activeElement && document.activeElement.matches('.dos-form input')) { // saisie en cours : ne pas l'effacer, seulement recompter
+      hote.querySelectorAll('[data-dos]').forEach((b) => { b.querySelector('.dos-nb').textContent = nbDossier(b.dataset.dos); });
+      return;
+    }
     const courant = persoDossiers.find((d) => d.id === persoVue.dossier);
     const ligne = (id, ico, sous) => '<button type="button" class="dos' + (sous ? ' sous' : '') + '" data-dos="' + escAttr(id) + '" aria-pressed="' + (!persoVue.recherche && persoVue.dossier === id) + '">'
-      + icone(ico) + '<span class="dos-nom">' + esc(nomDossier(id)) + '</span><span class="dos-nb">' + persoListe.filter((h) => dansDossier(h, id, persoDossiers)).length + '</span></button>';
+      + icone(ico) + '<span class="dos-nom">' + esc(nomDossier(id)) + '</span><span class="dos-nb">' + nbDossier(id) + '</span></button>';
     let bas;
     if (persoForm) {
       const titre = persoForm.id ? t('ihm_dossier_renommer') : persoForm.parent ? t('ihm_dossier_nouveau_sous_de', { nom: nomDossier(persoForm.parent) }) : t('ihm_dossier_nouveau');
@@ -1744,7 +1753,7 @@ export async function monterIHM(app) {
     await chargerPerso();
   }
   function allerDossier(id) {
-    persoVue.dossier = id; persoVue.filtre = 'tout';
+    persoVue.dossier = id; persoVue.filtre = 'tout'; persoBilan = '';
     persoVue.recherche = ''; q('#persoCherche').value = '';
     persoSel.clear();
   }
@@ -1789,6 +1798,7 @@ export async function monterIHM(app) {
     q('#persoFiltres').innerHTML = Object.keys(FILTRES).map((f) => '<button type="button" class="puce" data-filtre="' + f + '" aria-pressed="' + (f === persoVue.filtre) + '">'
       + t('ihm_perso_filtre_' + f) + '<span>' + nombres[f] + '</span></button>').join('');
     q('#persoFiltres').hidden = q('#persoDepot').hidden = !persoListe.length; // bibliotheque vide : grande zone d'import a la place
+    q('#persoDepot span').textContent = courant ? t('ihm_perso_depot_dans', { nom: nomDossier(persoVue.dossier) }) : t('ihm_perso_depot');
     q('#persoVoile').textContent = courant ? t('ihm_perso_deposer_dans', { nom: nomDossier(persoVue.dossier) }) : t('ihm_perso_deposer');
     majImport();
 
@@ -1936,42 +1946,67 @@ export async function monterIHM(app) {
     inp.addEventListener('blur', () => valider(false));
   }
   // Import de fichiers, par le selecteur (sans argument) ou par depot (chemins).
-  async function importerPerso(chemins) {
-    if (persoBusy) return;
+  // Chaque histoire apparait des qu'elle est importee, sans attendre la fin.
+  const persoDepots = []; // lots deposes pendant un import : traites a la suite
+  async function importerPerso(chemins, dossier = persoVue.dossier === TOUTES ? A_RANGER : persoVue.dossier) {
+    if (persoBusy) { if (Array.isArray(chemins)) persoDepots.push([chemins, dossier]); return; }
     // Etat desactive affiche avec la liste deja en main : la relire ici
     // retardait l'ouverture du selecteur.
-    msgPerso('');
+    msgPerso(''); persoBilan = '';
     persoBusy = true; majImport();
-    const dossier = persoVue.dossier;
-    let erreur = '';
+    let erreur = '', neuves = [];
+    const connues = new Set(persoListe.map((h) => h.uuid));
     try {
       lecteurPerso.arreter(); // un re-import ecrit peut-etre le fichier en cours de lecture
-      const r = Array.isArray(chemins) ? await ImporterFichiersDeposes(chemins) : await ImporterHistoirePerso(t('ihm_perso_import_dialogue'));
-      const neuves = (r && r.uuids) || [];
-      if (neuves.length) {
-        // Rangees dans le dossier ouvert ; une histoire deja rangee ne bouge pas.
-        const aRanger = neuves.filter((u) => !(persoListe.find((h) => h.uuid === u) || {}).dossier);
-        if (dossier !== TOUTES && dossier !== A_RANGER && aRanger.length) await RangerHistoiresPerso(aRanger, dossier);
-        allerDossier(dossier); // une recherche ou un filtre cacherait les nouvelles
-      }
+      const r = Array.isArray(chemins) ? await ImporterFichiersDeposes(chemins, dossier) : await ImporterHistoirePerso(t('ihm_perso_import_dialogue'), dossier);
+      neuves = (r && r.uuids) || [];
       erreur = ((r && r.echecs) || []).map((x) => x.nom + ' : ' + msgErreur(x.erreur)).join('\n');
     } catch (e) {
       erreur = msgErreur(e);
     }
     persoBusy = false; persoProgres = '';
+    if (neuves.length && (persoVue.recherche || persoVue.filtre !== 'tout')) allerDossier(persoVue.dossier); // ils cacheraient les nouvelles
     await chargerPerso();
+    if (neuves.length) montrerNeuves(new Set(neuves), connues);
     if (erreur) msgPerso(t('ihm_perso_import_err') + '\n' + erreur);
+    if (persoDepots.length) importerPerso(...persoDepots.shift());
+  }
+  // montrerNeuves : dit ou sont les histoires importees et les fait voir, meme
+  // loin dans la liste (tri par titre).
+  function montrerNeuves(uuids, connues) {
+    const lots = new Map(); // une phrase par dossier, et a part celles qui etaient deja la
+    for (const h of persoListe) {
+      if (!uuids.has(h.uuid)) continue;
+      const dos = persoDossiers.some((d) => d.id === h.dossier) ? h.dossier : A_RANGER;
+      const cle = (connues.has(h.uuid) ? 'deja' : 'fait') + '|' + dos;
+      lots.set(cle, (lots.get(cle) || 0) + 1);
+    }
+    persoBilan = [...lots].map(([cle, n]) => {
+      const [quoi, dos] = cle.split('|');
+      return t('ihm_perso_import_' + quoi + (n === 1 ? '_un' : '_n'), { n, nom: nomDossier(dos) });
+    }).join(' ');
+    majImport();
+    const els = persoVisibles.filter((h) => uuids.has(h.uuid)).map((h) => cartePersoDe(h.uuid)).filter(Boolean);
+    for (const el of els) { el.classList.add('neuve'); el.addEventListener('animationend', () => el.classList.remove('neuve'), { once: true }); }
+    if (!els.length) return;
+    const r = els[0].getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) els[0].scrollIntoView({ block: 'center' });
   }
   // Avancement de l'import : bouton grise et ligne d'etat, mis a jour en place.
   function majImport() {
     q('#importBtn').disabled = q('#persoDepot').disabled = persoBusy;
-    const p = q('#persoProg'); p.hidden = !persoBusy;
-    p.textContent = persoBusy ? persoProgres || t('ihm_perso_import_attente') : '';
+    const p = q('#persoProg'); p.hidden = !persoBusy && !persoBilan;
+    p.textContent = persoBusy ? persoProgres || t('ihm_perso_import_attente') : persoBilan;
   }
   EventsOn('perso:progres', (p) => {
     if (!p || !persoBusy) return;
     persoProgres = t('ihm_perso_import_progres', { rang: p.rang, total: p.total, nom: p.nom });
     majImport();
+    // Le fichier precedent est termine : l'afficher (sauf renommage en cours).
+    if (p.rang > 1 && !persoRelecture && !q('.perso-rename')) {
+      persoRelecture = true;
+      chargerPerso().finally(() => { persoRelecture = false; });
+    }
   });
   // Une histoire dans l'arbre d'une boite n'est pas supprimable (garde-fou aussi
   // cote Go) : elle est laissee de cote, et la confirmation le dit.

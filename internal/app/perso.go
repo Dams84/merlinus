@@ -161,13 +161,14 @@ func (a *App) ListerHistoiresPerso() ([]HistoirePerso, error) {
 
 // ImporterHistoirePerso ouvre un selecteur de fichiers natif (selection
 // MULTIPLE), puis importe les fichiers choisis (cf. importerFichiers). Liste
-// vide si annulation. titre : celui de la fenetre, dans la langue de l'IHM.
-func (a *App) ImporterHistoirePerso(titre string) (ResultatImport, error) {
-	dossier := dossierDepart(ficImport)
+// vide si annulation. titre : celui de la fenetre, dans la langue de l'IHM ;
+// dossier : ou ranger les nouvelles histoires, vide = a ranger.
+func (a *App) ImporterHistoirePerso(titre, dossier string) (ResultatImport, error) {
+	depart := dossierDepart(ficImport)
 	finSurveillance := surveillerOuvertureDialogue("import")
 	chemins, err := wailsruntime.OpenMultipleFilesDialog(a.ctx, wailsruntime.OpenDialogOptions{
 		Title:            titre,
-		DefaultDirectory: dossier,
+		DefaultDirectory: depart,
 		Filters: []wailsruntime.FileFilter{
 			{DisplayName: "Audio (mp3, m4a, aac)", Pattern: "*.mp3;*.m4a;*.aac;*.mp4"},
 		},
@@ -180,20 +181,20 @@ func (a *App) ImporterHistoirePerso(titre string) (ResultatImport, error) {
 	if len(chemins) > 0 {
 		memoriserDossier(ficImport, filepath.Dir(chemins[0]))
 	}
-	return a.importerFichiers(chemins)
+	return a.importerFichiers(chemins, dossier)
 }
 
 // ImporterFichiersDeposes importe les fichiers laches sur la zone "Mes
 // histoires" (chemins absolus resolus par Wails). Ce qui n'est pas un audio
-// pris en charge est signale comme echec.
-func (a *App) ImporterFichiersDeposes(chemins []string) (ResultatImport, error) {
-	return a.importerFichiers(chemins)
+// pris en charge est signale comme echec. dossier : cf. ImporterHistoirePerso.
+func (a *App) ImporterFichiersDeposes(chemins []string, dossier string) (ResultatImport, error) {
+	return a.importerFichiers(chemins, dossier)
 }
 
 // ResultatImport : issue d'un import de plusieurs fichiers.
 type ResultatImport struct {
 	Importes int           `json:"importes"`
-	UUIDs    []string      `json:"uuids"` // histoires importees, pour les ranger
+	UUIDs    []string      `json:"uuids"` // histoires importees
 	Echecs   []EchecImport `json:"echecs"`
 }
 
@@ -207,8 +208,9 @@ type EchecImport struct {
 const evtImport = "perso:progres"
 
 // importerFichiers importe les fichiers un par un ; un echec n'arrete pas les
-// suivants.
-func (a *App) importerFichiers(chemins []string) (ResultatImport, error) {
+// suivants. Chacun est range des son import : l'IHM l'affiche a sa place sans
+// attendre la fin du lot.
+func (a *App) importerFichiers(chemins []string, dossier string) (ResultatImport, error) {
 	a.muImport.Lock()
 	defer a.muImport.Unlock()
 	r := ResultatImport{UUIDs: []string{}, Echecs: []EchecImport{}}
@@ -229,6 +231,10 @@ func (a *App) importerFichiers(chemins []string) (ResultatImport, error) {
 		}
 		r.Importes++
 		r.UUIDs = append(r.UUIDs, u)
+		if err := a.rangerNouvelle(u, dossier); err != nil {
+			log.Printf("import : %s importe mais non range : %v", nom, err)
+			r.Echecs = append(r.Echecs, EchecImport{Nom: nom, Erreur: err.Error()})
+		}
 	}
 	return r, nil
 }

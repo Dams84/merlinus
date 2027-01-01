@@ -20,7 +20,7 @@ func preparerDossiers(t *testing.T, n int) (*App, []string) {
 	for i := range n {
 		chemins = append(chemins, mp3Test(t, "h.mp3", byte(i+1)))
 	}
-	r, err := a.importerFichiers(chemins)
+	r, err := a.importerFichiers(chemins, "")
 	if err != nil || len(r.UUIDs) != n {
 		t.Fatalf("import : %+v %v", r, err)
 	}
@@ -69,7 +69,7 @@ func TestRangerPlusieursHistoires(t *testing.T) {
 		t.Errorf("rangement : %v", m)
 	}
 	// Un nouvel import du meme fichier garde le rangement.
-	if r, err := a.importerFichiers([]string{mp3Test(t, "h.mp3", 1)}); err != nil || r.UUIDs[0] != u[0] {
+	if r, err := a.importerFichiers([]string{mp3Test(t, "h.mp3", 1)}, ""); err != nil || r.UUIDs[0] != u[0] {
 		t.Fatalf("re-import : %+v %v", r, err)
 	}
 	if m := dossiersDe(t, a); m[u[0]] != grimm {
@@ -164,5 +164,30 @@ func TestDossiersIllisibles(t *testing.T) {
 	}
 	if d, err := store.Load(ficDossiersPerso); err != nil || string(d) != "{abime" {
 		t.Errorf("registre reecrit : %q %v", d, err)
+	}
+}
+
+// Un import range chaque nouvelle histoire dans le dossier demande ; celle qui
+// est deja rangee ailleurs ne bouge pas.
+func TestImportRangeDansLeDossier(t *testing.T) {
+	a, u := preparerDossiers(t, 1)
+	contes, musique := creerDossier(t, a, "Contes", ""), creerDossier(t, a, "Musique", "")
+	if err := a.RangerHistoiresPerso(u, musique); err != nil {
+		t.Fatal(err)
+	}
+	r, err := a.importerFichiers([]string{mp3Test(t, "h.mp3", 1), mp3Test(t, "h.mp3", 2)}, contes)
+	if err != nil || r.Importes != 2 || len(r.Echecs) != 0 {
+		t.Fatalf("import : %+v %v", r, err)
+	}
+	if m := dossiersDe(t, a); m[u[0]] != musique || m[r.UUIDs[1]] != contes {
+		t.Errorf("rangement : %v", m)
+	}
+	// Dossier supprime entre-temps : l'histoire reste a ranger, sans echec.
+	r, err = a.importerFichiers([]string{mp3Test(t, "h.mp3", 3)}, "inconnu")
+	if err != nil || r.Importes != 1 || len(r.Echecs) != 0 {
+		t.Fatalf("import : %+v %v", r, err)
+	}
+	if m := dossiersDe(t, a); m[r.UUIDs[0]] != "" {
+		t.Errorf("rangement inattendu : %v", m)
 	}
 }

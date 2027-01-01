@@ -102,12 +102,12 @@ export function EtatsBoite(arg1) {
   return window['go']['app']['App']['EtatsBoite'](arg1);
 }
 
-export function ImporterFichiersDeposes(arg1) {
-  return window['go']['app']['App']['ImporterFichiersDeposes'](arg1);
+export function ImporterFichiersDeposes(arg1, arg2) {
+  return window['go']['app']['App']['ImporterFichiersDeposes'](arg1, arg2);
 }
 
-export function ImporterHistoirePerso(arg1) {
-  return window['go']['app']['App']['ImporterHistoirePerso'](arg1);
+export function ImporterHistoirePerso(arg1, arg2) {
+  return window['go']['app']['App']['ImporterHistoirePerso'](arg1, arg2);
 }
 
 export function Internet() {

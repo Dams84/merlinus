@@ -219,3 +219,18 @@ func (a *App) RangerHistoiresPerso(uuids []string, dossier string) error {
 		return nil
 	})
 }
+
+// rangerNouvelle place une histoire qui vient d'etre importee. Deja rangee
+// (re-import du meme fichier), elle ne bouge pas ; dossier supprime entre-temps,
+// elle reste a ranger.
+func (a *App) rangerNouvelle(uuid, dossier string) error {
+	if dossier == "" {
+		return nil
+	}
+	return a.modifierDossiers(func(r *registreDossiers) error {
+		if r.Rangement[uuid] == "" && r.trouver(dossier) != nil {
+			r.Rangement[uuid] = dossier
+		}
+		return nil
+	})
+}
