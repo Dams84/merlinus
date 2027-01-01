@@ -153,8 +153,8 @@ func (a *App) ListerHistoiresPerso() ([]HistoirePerso, error) {
 // MULTIPLE), puis importe les fichiers choisis (cf. importerFichiers). Liste
 // vide si annulation. titre : celui de la fenetre, dans la langue de l'IHM.
 func (a *App) ImporterHistoirePerso(titre string) (ResultatImport, error) {
-	dossier := dossierImport()
-	finSurveillance := surveillerOuvertureDialogue()
+	dossier := dossierDepart(ficImport)
+	finSurveillance := surveillerOuvertureDialogue("import")
 	chemins, err := wailsruntime.OpenMultipleFilesDialog(a.ctx, wailsruntime.OpenDialogOptions{
 		Title:            titre,
 		DefaultDirectory: dossier,
@@ -168,7 +168,7 @@ func (a *App) ImporterHistoirePerso(titre string) (ResultatImport, error) {
 		return ResultatImport{}, err
 	}
 	if len(chemins) > 0 {
-		memoriserDossierImport(filepath.Dir(chemins[0]))
+		memoriserDossier(ficImport, filepath.Dir(chemins[0]))
 	}
 	return a.importerFichiers(chemins)
 }
