@@ -265,6 +265,40 @@ export namespace app {
 	        this.octets = source["octets"];
 	    }
 	}
+	export class ImagesProposees {
+	    terme: string;
+	    candidats: images.Candidat[];
+	    garder: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImagesProposees(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.terme = source["terme"];
+	        this.candidats = this.convertValues(source["candidats"], images.Candidat);
+	        this.garder = source["garder"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class MiseAJour {
 	    courante: string;
 	    derniere?: string;
@@ -537,6 +571,31 @@ export namespace device {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace images {
+	
+	export class Candidat {
+	    titre: string;
+	    detail: string;
+	    image: string;
+	    source: string;
+	    sur: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Candidat(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.titre = source["titre"];
+	        this.detail = source["detail"];
+	        this.image = source["image"];
+	        this.source = source["source"];
+	        this.sur = source["sur"];
+	    }
 	}
 
 }

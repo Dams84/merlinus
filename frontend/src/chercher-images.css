@@ -1,0 +1,25 @@
+/* Fenetre "Chercher une image" (chercher-images.js). */
+.chimg .onb{width:min(860px,100%)}
+.chimg-liste{list-style:none;margin:0;padding:0;max-height:min(58vh,620px);overflow-y:auto;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+.chimg-liste li{display:flex;gap:14px;padding:14px;color:var(--text)}
+.chimg-liste li[hidden]{display:none}
+.chimg-liste li + li{border-top:1px solid var(--border)}
+.chimg-avant{flex:0 0 76px;width:76px;height:76px;border-radius:12px;object-fit:cover;background:var(--surface-2);display:grid;place-items:center;color:var(--muted)}
+.chimg-avant .ic{width:28px;height:28px}
+.chimg-corps{flex:1;min-width:0}
+.chimg-corps > b{display:block;overflow-wrap:anywhere;font-size:14.5px}
+.chimg-res p{margin:6px 0;color:var(--muted);font-size:13px}
+.chimg-choix{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.chimg-choix button{position:relative;width:84px;height:84px;padding:0;border:3px solid transparent;border-radius:12px;background:var(--surface-2);cursor:pointer;overflow:hidden}
+.chimg-choix button[hidden]{display:none}
+.chimg-choix button:hover{border-color:var(--border)}
+.chimg-choix button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chimg-choix button[aria-pressed="true"]{border-color:var(--accent)}
+.chimg-choix img{width:100%;height:100%;object-fit:contain;display:block;border-radius:8px}
+.chimg-choix .ic{display:none;position:absolute;right:3px;bottom:3px;width:20px;height:20px;padding:3px;border-radius:50%;background:var(--accent);color:#fff}
+.chimg-choix button[aria-pressed="true"] .ic{display:block}
+.chimg form{display:flex;gap:8px}
+.chimg form input{flex:1;min-width:0;font:inherit;font-size:13.5px;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:7px 11px}
+.chimg form input:focus{outline:none;border-color:var(--accent)}
+.chimg form .opt-btn{width:auto;padding:7px 13px;font-size:13.5px}
+.chimg-etat{min-height:20px;margin:10px 0;color:var(--muted);font-size:13.5px;overflow-wrap:anywhere}

@@ -17,6 +17,8 @@ export function Boites():Promise<Array<app.Boite>>;
 
 export function CatalogueInitial(arg1:string):Promise<Array<itunes.Podcast>>;
 
+export function ChercherImagesPerso(arg1:string,arg2:string,arg3:boolean):Promise<app.ImagesProposees>;
+
 export function ChoisirImage():Promise<string>;
 
 export function CreerDossierPerso(arg1:string,arg2:string):Promise<string>;

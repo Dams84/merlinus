@@ -25,6 +25,8 @@ import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime
 import { creerListeVirtuelle } from './vliste.js';
 import { creerLecteur, fmtTemps } from './lecteur.js';
 import { ouvrirEditeurIllustration } from './editeur-illustration.js';
+import { ouvrirChercheImages } from './chercher-images.js';
+import { reduireImage } from './reduire-image.js';
 import { genererIllustration, ICONE_DEFAUT, COULEUR_DEFAUT } from './illustration-cat.js';
 
 // Taille de lot pour l'ajout d'une serie : nombre d'episodes telecharges en
@@ -1719,6 +1721,7 @@ export async function monterIHM(app) {
     bar.innerHTML = '<b>' + plur(n, 'ihm_perso_sel_nb_un', 'ihm_perso_sel_nb_n') + '</b>'
       + btn('tout', 'list-checks', 'ihm_perso_sel_tout', n < persoVisibles.length)
       + btn('ranger', 'folder', 'ihm_perso_ranger', true)
+      + btn('images', 'image-down', 'chimg_menu_n', true)
       + btn('ajouter', 'plus', 'ihm_perso_sel_ajouter', l.some((h) => etatUUID(h.uuid) === ''))
       + btn('retirer', 'undo-2', 'ihm_perso_sel_retirer', l.some((h) => ['boite', 'ajout'].includes(etatUUID(h.uuid))))
       + btn('suppr', 'trash-2', 'ihm_perso_suppr', l.some((h) => !h.referencee))
@@ -1897,10 +1900,12 @@ export async function monterIHM(app) {
         const a = await ouvrirMenu(racine, act, { items: [
           { id: 'renom', nom: t('ihm_perso_renommer'), icone: 'pencil' },
           { id: 'illus', nom: t('ihm_perso_illustrer'), icone: 'image' },
+          { id: 'images', nom: t('chimg_menu_un'), icone: 'image-down' },
           { id: 'ranger', nom: t('ihm_perso_ranger'), icone: 'folder' },
           { id: 'suppr', nom: t('ihm_perso_suppr'), icone: 'trash-2', danger: true, inactif: h.referencee, aide: h.referencee ? t('ihm_perso_suppr_ref') : '' }] });
         if (a === 'renom') renommerPerso(h, cartePersoDe(uuid));
         else if (a === 'illus') illustrerPerso(h);
+        else if (a === 'images') chercherImagesPerso([h]);
         else if (a === 'ranger') rangerPerso([h], act);
         else if (a === 'suppr') supprimerPerso([h]);
         return;
@@ -1921,6 +1926,7 @@ export async function monterIHM(app) {
       if (b.dataset.lot === 'tout') { for (const h of persoVisibles) persoSel.add(h.uuid); majSelection(); }
       else if (b.dataset.lot === 'vider') { persoSel.clear(); majSelection(); }
       else if (b.dataset.lot === 'ranger') rangerPerso(l, b);
+      else if (b.dataset.lot === 'images') chercherImagesPerso(l);
       else if (b.dataset.lot === 'ajouter') ajouterPersoArbre(l.filter((h) => etatUUID(h.uuid) === ''), b);
       else if (b.dataset.lot === 'retirer') retirerPersoArbre(l.map((h) => h.uuid)).then(finLot, (e) => msgPerso(msgErreur(e)));
       else if (b.dataset.lot === 'suppr') supprimerPerso(l);
@@ -2046,13 +2052,31 @@ export async function monterIHM(app) {
     if (!h) return;
     const res = await ouvrirEditeurIllustration({ nom: h.titre, valeur: {}, hote: q('.ihm-root') || app });
     if (!res) return;
-    try {
-      await DefinirIllustrationPerso(h.uuid, res.image);
-      // Pas encore envoyee (_new) et sans image choisie dans l'arbre : la
-      // publication prendra celle de la bibliotheque.
-      await propagerPerso(h.uuid, (n) => { if (n._new && !n._img) return false; n._img = res.image; delete n._gen; });
-    } catch (e) { msgPerso(msgErreur(e)); }
+    try { await poserImagePerso(h.uuid, res.image); } catch (e) { msgPerso(msgErreur(e)); }
     await chargerPerso();
+  }
+  async function poserImagePerso(uuid, image) {
+    await DefinirIllustrationPerso(uuid, image);
+    // Pas encore envoyee (_new) et sans image choisie dans l'arbre : la
+    // publication prendra celle de la bibliotheque.
+    await propagerPerso(uuid, (n) => { if (n._new && !n._img) return false; n._img = image; delete n._gen; });
+  }
+  // Images trouvees sur internet, validees dans une fenetre (chercher-images.js).
+  async function chercherImagesPerso(hs) {
+    if (!hs.length) return;
+    msgPerso('');
+    const n = await ouvrirChercheImages(q('.ihm-root') || app, {
+      histoires: hs,
+      appliquer: async (h, url) => {
+        const r = await fetch(imgCat(url, false));
+        if (!r.ok) throw new Error(t('chimg_illisible'));
+        await poserImagePerso(h.uuid, await reduireImage(await r.blob()));
+      },
+    });
+    if (!n) return;
+    persoSel.clear();
+    await chargerPerso();
+    annoncer(racine, plur(n, 'chimg_fait_un', 'chimg_fait_n'), 'ok');
   }
   // propagerPerso : reporte un changement (titre, illustration) dans l'arbre de
   // chaque boite qui a deja cette histoire ; sinon la boite gardait l'ancien.
