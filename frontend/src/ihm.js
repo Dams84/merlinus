@@ -16,16 +16,18 @@ import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
 import { gererFenetre, confirmer, annoncer } from './fenetre.js';
 import { ouvrirResume } from './resume-sync.js';
+import { ouvrirSauvegardes } from './sauvegardes.js';
 import { ouvrirMenu } from './menu.js';
 import { TOUTES, A_RANGER, FILTRES, TRIS, ordonner, dansDossier, selectionner } from './bibliotheque.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, RetablirAjouts, ListerSauvegardes, ApercevoirRetour, RevenirSauvegarde, AnnulerRetour, RetourEnAttente, ResumerSynchro, ArreterSynchro, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ImporterFichiersDeposes, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, ListerDossiersPerso, CreerDossierPerso, RenommerDossierPerso, SupprimerDossierPerso, RangerHistoiresPerso, EffacementsEnAttente, Quitter, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { allegerArbre } from './reduire-image.js';
 import { EventsOn, OnFileDrop, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
 import { creerLecteur, fmtTemps } from './lecteur.js';
 import { ouvrirEditeurIllustration } from './editeur-illustration.js';
 import { genererIllustration, ICONE_DEFAUT, COULEUR_DEFAUT } from './illustration-cat.js';
+import { ArreterImport } from '../wailsjs/go/app/App'; // import d'un FLAC (conversion)
 
 // Taille de lot pour l'ajout d'une serie : nombre d'episodes telecharges en
 // parallele a la fois (les insertions dans l'arbre restent serielles).
@@ -173,7 +175,7 @@ function shell() {
               <button class="perso-import" id="importBtn" type="button" title="${t('ihm_perso_import_sub')}">${icone('plus')}${t('ihm_perso_importer')}</button>
             </div>
             <div class="sync-msg err" id="persoMsg" role="alert" hidden></div>
-            <div class="sync-msg" id="persoProg" role="status" hidden></div>
+            <div class="sync-msg" id="persoProg" hidden><span id="persoProgTxt" role="status"></span><button class="opt-btn" id="persoStop" type="button" hidden>${t('ihm_sync_arreter')}</button></div>
             <button class="perso-depot" id="persoDepot" type="button" hidden>${icone('upload')}<span>${t('ihm_perso_depot')}</span></button>
             <div class="perso-tete"><h1 id="persoTitre"></h1><span class="perso-nb" id="persoNb" aria-live="polite"></span>
               <button class="ep-del" id="persoDosMenu" type="button" aria-label="${t('ihm_dossier_actions')}" title="${t('ihm_dossier_actions')}" hidden>${icone('ellipsis-vertical')}</button></div>
@@ -212,12 +214,16 @@ function shell() {
             </div>
             <div class="sync-msg" id="syncDeja" role="status" hidden></div>
             <div class="sync-msg" id="syncMsg" hidden></div>
+            <div class="sauv-attente" id="sauvAttente" role="status" hidden><span>${t('ihm_sauv_attente')}</span>
+              <button class="opt-btn" id="sauvAnnuler" type="button">${t('ihm_sauv_annuler')}</button></div>
             <div class="hint"><h4>${t('ihm_boite_hint_titre')}</h4>
               <ol><li>${t('ihm_boite_hint_1')}</li><li>${t('ihm_boite_hint_2')}</li>
                 <li>${t('ihm_boite_hint_3')}</li><li>${t('ihm_boite_hint_4')}</li></ol></div>
             <div class="box-options">
               <button class="opt-btn" id="retablirBtn" type="button" aria-describedby="retablirAide">${t('ihm_boite_retablir')}</button>
               <p class="opt-aide" id="retablirAide">${t('ihm_boite_retablir_aide')}</p>
+              <button class="opt-btn" id="sauvBtn" type="button" aria-describedby="sauvAide">${t('ihm_sauv_bouton')}</button>
+              <p class="opt-aide" id="sauvAide">${t('ihm_sauv_bouton_aide')}</p>
               <button class="opt-btn" id="optHoraires" type="button">${t('ihm_boite_opt_horaires')}</button>
             </div>
           </div>
@@ -668,6 +674,7 @@ export async function monterIHM(app) {
     if (sb) { sb.disabled = syncEnCours || !c || trop || rien; sb.title = rien && c ? t('ihm_sync_rien') : ''; }
     // Utile meme sans edition en attente : c'est la boite qui a change.
     const ra = q('#retablirBtn'); if (ra) ra.disabled = syncEnCours || !c || trop;
+    for (const s of ['#sauvBtn', '#sauvAnnuler']) { const e = q(s); if (e) e.disabled = syncEnCours || !(b && b.mac); } // local : boite inutile
     const ow = q('#optWifi'); if (ow) ow.disabled = syncEnCours || !c; // Wi-Fi : boite en AP requise
     const oh = q('#optHoraires'); if (oh) oh.disabled = syncEnCours || !c; // Horaires : boite en AP requise
     // Restauration : boite en AP requise ; simple suppression : toujours possible.
@@ -895,6 +902,21 @@ export async function monterIHM(app) {
     fileModifs = tache.catch(() => {});
     return tache;
   }
+  // remplacerTravail : le Go reecrit lui-meme le travail (retour a une
+  // sauvegarde). Meme file d'attente que modifierTravail, puis rechargement.
+  function remplacerTravail(mac, action) {
+    const tache = fileModifs.then(async () => {
+      while (finSync) await finSync;
+      debutAjout();
+      try {
+        while (fileTravail) await fileTravail;
+        await action();
+      } finally { finAjout(); }
+      if (box() && box().mac === mac) { await chargerArbre(true); await rafraichirEtats(); }
+    });
+    fileModifs = tache.catch(() => {});
+    return tache;
+  }
   // editer : modifierTravail pour une action de l'utilisateur sans message a
   // elle ; l'echec est annonce (rien n'a ete change).
   async function editer(mac, mutation) {
@@ -988,7 +1010,8 @@ export async function monterIHM(app) {
     const b = box(); if (!b || !b.mac) return;
     try {
       const v = await EditionsEnAttente(b.mac);
-      if (b === box()) { b.editions = !!v; majEtatBoutons(); }
+      const retour = await RetourEnAttente(b.mac);
+      if (b === box()) { b.editions = !!v; q('#sauvAttente').hidden = !retour; majEtatBoutons(); }
     } catch (_) { /* inconnu : bouton laisse actif */ }
   }
   // rafraichirEtats : relit les etats (EtatsBoite, fichiers locaux, sans reseau)
@@ -1612,6 +1635,7 @@ export async function monterIHM(app) {
   // ---- Mes histoires (bibliotheque perso) ----
   let persoBusy = false;
   let persoProgres = ''; // avancement de l'import en cours
+  let persoStop = ''; // bouton « Arrêter » de l'import : '' (cache), 'possible' ou 'demande'
   let persoBilan = ''; // resultat du dernier import, efface au changement de dossier
   let persoRelecture = false; // liste en cours de relecture pendant un import
   let persoDossiers = [];
@@ -1860,6 +1884,7 @@ export async function monterIHM(app) {
       q('#persoFiltres [data-filtre="' + persoVue.filtre + '"]').focus();
     });
     for (const id of ['#importBtn', '#persoDepot']) q(id).addEventListener('click', () => importerPerso());
+    q('#persoStop').addEventListener('click', () => { persoStop = 'demande'; majImport(); ArreterImport(); });
 
     const col = q('#persoDossiers');
     col.addEventListener('click', (e) => {
@@ -1978,20 +2003,23 @@ export async function monterIHM(app) {
     // retardait l'ouverture du selecteur.
     msgPerso(''); persoBilan = '';
     persoBusy = true; majImport();
-    let erreur = '', neuves = [];
+    let erreur = '', neuves = [], arrete = false;
     const connues = new Set(persoListe.map((h) => h.uuid));
     try {
       lecteurPerso.arreter(); // un re-import ecrit peut-etre le fichier en cours de lecture
       const r = Array.isArray(chemins) ? await ImporterFichiersDeposes(chemins, dossier) : await ImporterHistoirePerso(t('ihm_perso_import_dialogue'), dossier);
       neuves = (r && r.uuids) || [];
+      arrete = !!(r && r.arrete);
       erreur = ((r && r.echecs) || []).map((x) => x.nom + ' : ' + msgErreur(x.erreur)).join('\n');
     } catch (e) {
       erreur = msgErreur(e);
     }
-    persoBusy = false; persoProgres = '';
+    persoBusy = false; persoProgres = ''; persoStop = '';
+    if (arrete) persoDepots.length = 0; // « Arrêter » vaut aussi pour les lots en attente
     if (neuves.length && (persoVue.recherche || persoVue.filtre !== 'tout')) allerDossier(persoVue.dossier); // ils cacheraient les nouvelles
     await chargerPerso();
     if (neuves.length) montrerNeuves(new Set(neuves), connues);
+    if (arrete) { persoBilan = (t('ihm_perso_import_arrete') + ' ' + persoBilan).trim(); majImport(); }
     if (erreur) msgPerso(t('ihm_perso_import_err') + '\n' + erreur);
     if (persoDepots.length) importerPerso(...persoDepots.shift());
   }
@@ -2020,12 +2048,19 @@ export async function monterIHM(app) {
   function majImport() {
     q('#importBtn').disabled = q('#persoDepot').disabled = persoBusy;
     const p = q('#persoProg'); p.hidden = !persoBusy && !persoBilan;
-    p.textContent = persoBusy ? persoProgres || t('ihm_perso_import_attente') : persoBilan;
+    q('#persoProgTxt').textContent = persoBusy ? persoProgres || t('ihm_perso_import_attente') : persoBilan;
+    const stop = q('#persoStop');
+    stop.hidden = !persoBusy || !persoStop;
+    stop.disabled = persoStop === 'demande';
+    stop.textContent = t(stop.disabled ? 'ihm_perso_import_arret' : 'ihm_sync_arreter');
   }
   EventsOn('perso:progres', (p) => {
     if (!p || !persoBusy) return;
-    persoProgres = t('ihm_perso_import_progres', { rang: p.rang, total: p.total, nom: p.nom });
+    const conversion = p.pct !== undefined; // FLAC : le meme fichier, a chaque pour cent
+    persoProgres = t(conversion ? 'ihm_perso_conversion' : 'ihm_perso_import_progres', { rang: p.rang, total: p.total, nom: p.nom, pct: p.pct });
+    if (!persoStop) persoStop = 'possible';
     majImport();
+    if (conversion) return;
     // Le fichier precedent est termine : l'afficher (sauf renommage en cours).
     if (p.rang > 1 && !persoRelecture && !q('.perso-rename')) {
       persoRelecture = true;
@@ -2258,6 +2293,29 @@ export async function monterIHM(app) {
     lancerSync(false);
   });
   q('#retablirBtn').addEventListener('click', () => lancerSync(true));
+  // Revenir a une sauvegarde : prepare les modifications, ne synchronise pas.
+  q('#sauvBtn').addEventListener('click', async () => {
+    const b = box();
+    if (syncEnCours || !b || !b.mac) return;
+    const choix = await ouvrirSauvegardes(racine, {
+      nom: b.name, editions: b.editions !== false, lister: () => ListerSauvegardes(b.mac), apercevoir: (id) => ApercevoirRetour(b.mac, id),
+    });
+    if (!choix) return;
+    try {
+      const images = {};
+      for (const n of choix.apercu.sansImage || []) images[n.uuid] = await genererIllustration({ nom: n.titre, icone: ICONE_DEFAUT, couleur: COULEUR_DEFAUT });
+      await remplacerTravail(b.mac, () => RevenirSauvegarde(b.mac, choix.id, images));
+      afficheMsg('', '');
+    } catch (e) { afficheMsg(msgErreur(e), 'err'); }
+  });
+  q('#sauvAnnuler').addEventListener('click', async () => {
+    const b = box();
+    if (syncEnCours || !b || !b.mac) return;
+    try {
+      await remplacerTravail(b.mac, () => AnnulerRetour(b.mac));
+      afficheMsg(t('ihm_sauv_annulee'), 'ok');
+    } catch (e) { afficheMsg(msgErreur(e), 'err'); }
+  });
   function resumePoll() { demarrerPoll(); }
   // Pendant la synchro, aucune edition du travail : la publication l'a lu au
   // debut et le soldera a la fin. Les boutons d'edition du catalogue et de Mes

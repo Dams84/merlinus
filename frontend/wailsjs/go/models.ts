@@ -1,5 +1,97 @@
 export namespace app {
 	
+	export class SansImage {
+	    uuid: string;
+	    titre: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SansImage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.uuid = source["uuid"];
+	        this.titre = source["titre"];
+	    }
+	}
+	export class HistoireResume {
+	    titre: string;
+	    parent: string;
+	    octets: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoireResume(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.titre = source["titre"];
+	        this.parent = source["parent"];
+	        this.octets = source["octets"];
+	    }
+	}
+	export class ApercuRetour {
+	    ajouts: HistoireResume[];
+	    retraits: HistoireResume[];
+	    dossiersAjoutes: number;
+	    dossiersRetires: number;
+	    renommages: number;
+	    illustrations: number;
+	    deplacements: boolean;
+	    radios: boolean;
+	    menage: boolean;
+	    octetsAjout: number;
+	    octetsRetrait: number;
+	    octetsEnvoi: number;
+	    dureeSecondes: number;
+	    perdues: HistoireResume[];
+	    gardees: HistoireResume[];
+	    sansImage: SansImage[];
+	    editions: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ApercuRetour(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ajouts = this.convertValues(source["ajouts"], HistoireResume);
+	        this.retraits = this.convertValues(source["retraits"], HistoireResume);
+	        this.dossiersAjoutes = source["dossiersAjoutes"];
+	        this.dossiersRetires = source["dossiersRetires"];
+	        this.renommages = source["renommages"];
+	        this.illustrations = source["illustrations"];
+	        this.deplacements = source["deplacements"];
+	        this.radios = source["radios"];
+	        this.menage = source["menage"];
+	        this.octetsAjout = source["octetsAjout"];
+	        this.octetsRetrait = source["octetsRetrait"];
+	        this.octetsEnvoi = source["octetsEnvoi"];
+	        this.dureeSecondes = source["dureeSecondes"];
+	        this.perdues = this.convertValues(source["perdues"], HistoireResume);
+	        this.gardees = this.convertValues(source["gardees"], HistoireResume);
+	        this.sansImage = this.convertValues(source["sansImage"], SansImage);
+	        this.editions = source["editions"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Boite {
 	    mac: string;
 	    ssid: string;
@@ -255,22 +347,7 @@ export namespace app {
 	        this.dossier = source["dossier"];
 	    }
 	}
-	export class HistoireResume {
-	    titre: string;
-	    parent: string;
-	    octets: number;
 	
-	    static createFrom(source: any = {}) {
-	        return new HistoireResume(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.titre = source["titre"];
-	        this.parent = source["parent"];
-	        this.octets = source["octets"];
-	    }
-	}
 	export class MiseAJour {
 	    courante: string;
 	    derniere?: string;
@@ -345,6 +422,7 @@ export namespace app {
 	    importes: number;
 	    uuids: string[];
 	    echecs: EchecImport[];
+	    arrete: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ResultatImport(source);
@@ -355,6 +433,7 @@ export namespace app {
 	        this.importes = source["importes"];
 	        this.uuids = source["uuids"];
 	        this.echecs = this.convertValues(source["echecs"], EchecImport);
+	        this.arrete = source["arrete"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -444,6 +523,31 @@ export namespace app {
 		    }
 		    return a;
 		}
+	}
+	
+	export class SauvegardeBoite {
+	    id: string;
+	    date: number;
+	    origine: boolean;
+	    actuelle: boolean;
+	    histoires: number;
+	    ajouts: number;
+	    retraits: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SauvegardeBoite(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.date = source["date"];
+	        this.origine = source["origine"];
+	        this.actuelle = source["actuelle"];
+	        this.histoires = source["histoires"];
+	        this.ajouts = source["ajouts"];
+	        this.retraits = source["retraits"];
+	    }
 	}
 	export class SerieNouveaute {
 	    uuid: string;

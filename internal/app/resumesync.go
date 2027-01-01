@@ -46,11 +46,16 @@ type ResumeSync struct {
 // sur l'arbre de la boite en cache, sans reseau) et decrit la difference. La
 // publication relit ensuite la boite : ses garde-fous restent les seuls juges.
 func (a *App) ResumerSynchro(mac string) (ResumeSync, error) {
-	r := ResumeSync{Ajouts: []HistoireResume{}, Retraits: []HistoireResume{}, DureeSecondes: -1}
 	travail, err := lireTravail(mac)
 	if err != nil {
-		return r, err
+		return ResumeSync{Ajouts: []HistoireResume{}, Retraits: []HistoireResume{}, DureeSecondes: -1}, err
 	}
+	return resumer(mac, travail)
+}
+
+// resumer : ResumerSynchro pour un arbre de travail donne.
+func resumer(mac string, travail []byte) (ResumeSync, error) {
+	r := ResumeSync{Ajouts: []HistoireResume{}, Retraits: []HistoireResume{}, DureeSecondes: -1}
 	brut, err := store.Load(ficArbre(mac))
 	if err != nil {
 		return r, errDetail("err_resume", err)

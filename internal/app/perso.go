@@ -170,7 +170,7 @@ func (a *App) ImporterHistoirePerso(titre, dossier string) (ResultatImport, erro
 		Title:            titre,
 		DefaultDirectory: depart,
 		Filters: []wailsruntime.FileFilter{
-			{DisplayName: "Audio (mp3, m4a, aac)", Pattern: "*.mp3;*.m4a;*.aac;*.mp4"},
+			{DisplayName: "Audio (mp3, m4a, aac, flac)", Pattern: "*.mp3;*.m4a;*.aac;*.mp4;*.flac"},
 		},
 	})
 	finSurveillance()
@@ -196,6 +196,7 @@ type ResultatImport struct {
 	Importes int           `json:"importes"`
 	UUIDs    []string      `json:"uuids"` // histoires importees
 	Echecs   []EchecImport `json:"echecs"`
+	Arrete   bool          `json:"arrete"` // arrete par l'utilisateur avant la fin
 }
 
 // EchecImport : fichier non importe et sa raison (eventuellement "ihm:{...}").
@@ -204,8 +205,14 @@ type EchecImport struct {
 	Erreur string `json:"erreur"`
 }
 
-// evtImport : avancement de l'import, emis avant chaque fichier.
+// evtImport : avancement de l'import, emis avant chaque fichier, puis a chaque
+// pour cent pendant la conversion d'un FLAC (champ pct).
 const evtImport = "perso:progres"
+
+// ArreterImport demande l'arret de l'import en cours : tout de suite pendant une
+// conversion, sinon apres le fichier en cours. Les histoires deja importees
+// restent. Remis a zero au debut de chaque import.
+func (a *App) ArreterImport() { a.arretImport.Store(true) }
 
 // importerFichiers importe les fichiers un par un ; un echec n'arrete pas les
 // suivants. Chacun est range des son import : l'IHM l'affiche a sa place sans
@@ -213,17 +220,37 @@ const evtImport = "perso:progres"
 func (a *App) importerFichiers(chemins []string, dossier string) (ResultatImport, error) {
 	a.muImport.Lock()
 	defer a.muImport.Unlock()
+	a.arretImport.Store(false)
 	r := ResultatImport{UUIDs: []string{}, Echecs: []EchecImport{}}
 	// Registre illisible : refuser avant de copier quoi que ce soit.
 	if _, err := a.lirePerso(); err != nil {
 		return r, err
 	}
 	for i, c := range chemins {
-		nom := filepath.Base(c)
-		if a.ctx != nil {
-			wailsruntime.EventsEmit(a.ctx, evtImport, map[string]any{"rang": i + 1, "total": len(chemins), "nom": nom})
+		if a.arretImport.Load() {
+			r.Arrete = true
+			break
 		}
-		u, err := a.importerChemin(c)
+		nom := filepath.Base(c)
+		emettre := func(champs map[string]any) {
+			if a.ctx != nil {
+				champs["rang"], champs["total"], champs["nom"] = i+1, len(chemins), nom
+				wailsruntime.EventsEmit(a.ctx, evtImport, champs)
+			}
+		}
+		emettre(map[string]any{})
+		dernier := -1
+		u, err := a.importerChemin(c, func(pct int) bool {
+			if pct != dernier {
+				dernier = pct
+				emettre(map[string]any{"pct": pct})
+			}
+			return !a.arretImport.Load()
+		})
+		if errors.Is(err, library.ErrArret) {
+			r.Arrete = true
+			break
+		}
 		if err != nil {
 			log.Printf("import : %s : %v", nom, err)
 			r.Echecs = append(r.Echecs, EchecImport{Nom: nom, Erreur: err.Error()})
@@ -242,8 +269,9 @@ func (a *App) importerFichiers(chemins []string, dossier string) (ResultatImport
 // importerChemin importe un fichier audio local (chemin absolu) dans la
 // bibliotheque et le registre perso. Dedup par uuid (meme contenu) : met a jour
 // l'entree existante en conservant sa date. Un fichier qui ferait paniquer un
-// decodeur est refuse, sans arreter l'application. Renvoie l'uuid de l'histoire.
-func (a *App) importerChemin(chemin string) (uuid string, err error) {
+// decodeur est refuse, sans arreter l'application. suivi : avancement et arret de
+// la conversion d'un FLAC. Renvoie l'uuid de l'histoire.
+func (a *App) importerChemin(chemin string, suivi library.SuiviConversion) (uuid string, err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			log.Printf("import : panique sur %s : %v\n%s", filepath.Base(chemin), e, debug.Stack())
@@ -257,10 +285,26 @@ func (a *App) importerChemin(chemin string) (uuid string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if st.Size() > tailleMaxImport {
-		return "", errIHM("err_perso_trop_gros", "tailleOctets", st.Size(), "maxOctets", int64(tailleMaxImport))
+	flac := strings.EqualFold(filepath.Ext(chemin), ".flac")
+	plafond := int64(tailleMaxImport)
+	if flac {
+		plafond = tailleMaxFLAC
 	}
-	imp, err := library.ImporterAudioLocal(chemin)
+	if st.Size() > plafond {
+		return "", errIHM("err_perso_trop_gros", "tailleOctets", st.Size(), "maxOctets", plafond)
+	}
+	var imp library.ImportPerso
+	if flac {
+		imp, err = library.ImporterFLAC(chemin, tailleMaxImport, suivi)
+		switch {
+		case errors.Is(err, library.ErrTropLong):
+			err = errIHM("err_perso_trop_long")
+		case err != nil && !errors.Is(err, library.ErrArret):
+			err = errDetail("err_perso_fichier", err)
+		}
+	} else {
+		imp, err = library.ImporterAudioLocal(chemin)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -285,10 +329,14 @@ func (a *App) importerChemin(chemin string) (uuid string, err error) {
 // fichier est lu en entier en memoire.
 const tailleMaxImport = 200 << 20
 
+// tailleMaxFLAC : un FLAC est converti au fil de l'eau, jamais lu en entier en
+// memoire ; c'est le MP3 produit qui doit tenir sous tailleMaxImport.
+const tailleMaxFLAC = 4 << 30
+
 // extAudioPerso indique si le chemin a une extension audio supportee.
 func extAudioPerso(chemin string) bool {
 	switch strings.ToLower(filepath.Ext(chemin)) {
-	case ".mp3", ".m4a", ".aac", ".mp4":
+	case ".mp3", ".m4a", ".aac", ".mp4", ".flac":
 		return true
 	}
 	return false
