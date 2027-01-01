@@ -18,20 +18,26 @@ var (
 
 // surveillerOuvertureDialogue note dans le journal le temps que met la fenetre
 // de selection de Windows a apparaitre (elle charge lecteurs reseau et
-// extensions de l'Explorateur, hors de notre controle). fin arrete la mesure.
-func surveillerOuvertureDialogue() (fin func()) {
+// extensions de l'Explorateur, hors de notre controle). La demande est notee
+// avant l'ouverture : un plantage ou un blocage laisse ainsi une trace. fin
+// arrete la mesure.
+func surveillerOuvertureDialogue(quoi string) (fin func()) {
+	log.Printf("%s : ouverture du selecteur de fichiers", quoi)
 	arret := make(chan struct{})
 	debut := time.Now()
 	go func() {
 		t := time.NewTicker(25 * time.Millisecond)
 		defer t.Stop()
+		retard := time.After(5 * time.Second)
 		for {
 			select {
 			case <-arret:
 				return
+			case <-retard:
+				log.Printf("%s : selecteur de fichiers toujours pas affiche apres 5 s", quoi)
 			case <-t.C:
 				if dialogueAuPremierPlan() {
-					log.Printf("import : selecteur de fichiers ouvert en %d ms", time.Since(debut).Milliseconds())
+					log.Printf("%s : selecteur de fichiers ouvert en %d ms", quoi, time.Since(debut).Milliseconds())
 					return
 				}
 			}

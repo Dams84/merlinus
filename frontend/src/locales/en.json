@@ -230,7 +230,7 @@
   "illed_couleur_perso": "Custom colour",
   "illed_search_ph": "Search an icon (e.g. star, cat, rocket)...",
   "illed_choisir": "Choose an image...",
-  "illed_hint": "JPEG or PNG. It replaces the generated illustration.",
+  "illed_hint": "You can also drop an image here or paste it with Ctrl+V. It replaces the generated illustration.",
   "illed_res_un": "{nb} result",
   "illed_res_n": "{nb} results",
   "illed_aucune": "No icon",

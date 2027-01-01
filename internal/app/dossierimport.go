@@ -14,7 +14,10 @@ import (
 // dossier utilise par l'application, qui peut etre un lecteur reseau absent :
 // l'interface attend alors son delai d'expiration.
 
-const ficImport = "travail/import.json"
+const (
+	ficImport = "travail/import.json" // audios
+	ficImage  = "travail/image.json"  // illustrations
+)
 
 // delaiDossier : au-dela, le dossier memorise est juge inaccessible.
 const delaiDossier = 500 * time.Millisecond
@@ -23,11 +26,11 @@ type prefsImport struct {
 	Dossier string `json:"dossier"`
 }
 
-// dossierImport : dossier du dernier import s'il repond vite, sinon
+// dossierDepart : dossier memorise dans fic s'il repond vite, sinon
 // Telechargements, sinon le dossier personnel ("" si rien ne convient).
-func dossierImport() string {
+func dossierDepart(fic string) string {
 	var p prefsImport
-	if d, err := store.Load(ficImport); err == nil {
+	if d, err := store.Load(fic); err == nil {
 		_ = json.Unmarshal(d, &p)
 	}
 	candidats := []string{p.Dossier}
@@ -63,8 +66,10 @@ func estDossier(c string) bool {
 	return err == nil && st.IsDir()
 }
 
-func memoriserDossierImport(dossier string) {
+func memoriserDossier(fic, dossier string) {
 	if d, err := json.Marshal(prefsImport{Dossier: dossier}); err == nil {
-		_ = store.Save(ficImport, d)
+		if err := store.Save(fic, d); err != nil {
+			log.Printf("import : dossier de depart non memorise : %v", err)
+		}
 	}
 }

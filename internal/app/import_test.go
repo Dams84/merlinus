@@ -20,7 +20,7 @@ func viderPerso(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{ficPerso, ficPersoSecours, ficImport} {
+	for _, f := range []string{ficPerso, ficPersoSecours, ficImport, ficImage} {
 		if err := store.Remove(f); err != nil {
 			t.Fatal(err)
 		}

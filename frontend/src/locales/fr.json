@@ -230,7 +230,7 @@
   "illed_couleur_perso": "Couleur personnalisée",
   "illed_search_ph": "Rechercher une icône (ex. star, chat, fusée)...",
   "illed_choisir": "Choisir une image...",
-  "illed_hint": "JPEG ou PNG. Elle remplace l'illustration générée.",
+  "illed_hint": "Tu peux aussi glisser une image ici ou la coller avec Ctrl+V. Elle remplace l'illustration générée.",
   "illed_res_un": "{nb} résultat",
   "illed_res_n": "{nb} résultats",
   "illed_aucune": "Aucune icône",
