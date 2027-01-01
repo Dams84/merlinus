@@ -42,7 +42,8 @@ descriptif pour désigner le matériel avec lequel ce logiciel interopère.
 - Recherche de podcasts (API iTunes) et résolution du flux RSS.
 - Images pour « Mes histoires » : recherche par titre dans les catalogues Deezer et iTunes, avec validation. Seuls les mots cherchés sont envoyés.
 - Catalogue Radio France.
-- Vos propres fichiers audio (import local).
+- Vos propres fichiers audio (import local) : MP3, M4A, AAC, et FLAC (converti
+  en MP3 par Merlinus, sans toucher à l'original).
 
 ## Téléchargement
 
